@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"strings"
 
 	"github.com/fsaint/justshare/internal/api"
+	"github.com/fsaint/justshare/internal/exifgps"
 	"github.com/fsaint/justshare/internal/share"
 	"github.com/spf13/cobra"
 )
@@ -15,7 +18,43 @@ import (
 type putOpts struct {
 	kind, title, ttl, slug, update, progress string
 	views                                    int
-	once, md, clip, noCopy                   bool
+	once, md, clip, noCopy, keepGPS          bool
+}
+
+// gpsMIMEs and gpsExts are photo formats whose EXIF/XMP may carry a location.
+// Extensions are checked too: Go's MIME table doesn't know .heic/.heif.
+var (
+	gpsMIMEs = map[string]bool{"image/jpeg": true, "image/heic": true, "image/heif": true,
+		"image/png": true, "image/tiff": true, "image/webp": true}
+	gpsExts = map[string]bool{".jpg": true, ".jpeg": true, ".heic": true, ".heif": true,
+		".png": true, ".tif": true, ".tiff": true, ".webp": true, ".dng": true}
+)
+
+const maxStripSize = 512 << 20
+
+// stripGPS swaps f's content for a GPS-free in-memory copy when it is a photo with a location.
+// The file on disk is never modified. Unreadable or oversized files are left as they are.
+func stripGPS(f api.LocalFile) (api.LocalFile, error) {
+	ext := strings.ToLower(path.Ext(f.Path))
+	if (!gpsMIMEs[f.MIME] && !gpsExts[ext]) || f.Size > maxStripSize {
+		return f, nil
+	}
+	r, err := f.Open()
+	if err != nil {
+		return f, err
+	}
+	b, err := io.ReadAll(r)
+	r.Close()
+	if err != nil {
+		return f, err
+	}
+	out, changed := exifgps.Strip(b)
+	if !changed {
+		return f, nil
+	}
+	f.Size = int64(len(out))
+	f.Open = func() (io.ReadSeekCloser, error) { return readSeekNopCloser{bytes.NewReader(out)}, nil }
+	return f, nil
 }
 
 func addPutFlags(c *cobra.Command, o *putOpts) {
@@ -31,6 +70,7 @@ func addPutFlags(c *cobra.Command, o *putOpts) {
 	f.BoolVar(&o.clip, "clip", false, "share the clipboard (image or text)")
 	f.BoolVar(&o.noCopy, "no-copy", false, "don't copy the URL to the clipboard")
 	f.StringVar(&o.progress, "progress", "", "progress output: ndjson")
+	f.BoolVar(&o.keepGPS, "keep-gps", false, "keep GPS location in photos (stripped by default)")
 }
 
 func (a *app) putCmd() *cobra.Command {
@@ -110,6 +150,13 @@ func (a *app) put(cmd *cobra.Command, args []string, o *putOpts) error {
 		opts.Files = []api.LocalFile{f}
 	default:
 		return errors.New("nothing to share: pass a path, - for stdin, or --clip")
+	}
+	if !o.keepGPS {
+		for i := range opts.Files {
+			if opts.Files[i], err = stripGPS(opts.Files[i]); err != nil {
+				return emitErr(err)
+			}
+		}
 	}
 	if ndjson {
 		opts.Progress = func(ev api.ProgressEvent) { a.printJSON(ev) }

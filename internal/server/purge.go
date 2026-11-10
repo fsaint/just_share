@@ -22,6 +22,9 @@ func Purge(ctx context.Context, st *store.Store, bl *blob.Store, now time.Time) 
 		if err := bl.Delete(sha); err != nil {
 			return 0, err
 		}
+		if err := removeThumbs(bl, sha); err != nil {
+			return 0, err
+		}
 	}
 	return len(shas), nil
 }

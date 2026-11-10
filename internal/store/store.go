@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -103,4 +104,11 @@ func fromMS(n sql.NullInt64) *time.Time {
 	}
 	t := time.UnixMilli(n.Int64).UTC()
 	return &t
+}
+
+// SnapshotTo writes a consistent copy of the database to path (which must not exist),
+// safe while the server is running.
+func (s *Store) SnapshotTo(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path)
+	return err
 }

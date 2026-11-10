@@ -1,0 +1,12 @@
+[Unit]
+Description=Just Share nightly backup (db snapshot + blob mirror)
+
+[Service]
+Type=oneshot
+User=justshare
+Group=justshare
+EnvironmentFile=-/etc/default/justshare
+ExecStart=/usr/local/bin/jsd --data /var/lib/justshare backup --keep 7
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes

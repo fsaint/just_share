@@ -85,14 +85,18 @@ func resolveToken(server string) string {
 	return readConfig()["token"]
 }
 
-// storeToken saves to the Keychain, falling back to the config file.
+// storeToken saves the token to the Keychain (falling back to the config file) and
+// always records server in the config file, so later commands use it by default.
 func storeToken(server, token string) (where string, err error) {
+	cfg := readConfig()
+	cfg["server"] = server
+	where = filepath.Join(configDir(), "config.toml")
 	if os.Getenv("JS_NO_KEYCHAIN") == "" {
 		if err := keyring.Set(keyringService, keyringAccount(server), token); err == nil {
-			return "Keychain", nil
+			delete(cfg, "token")
+			return "Keychain", writeConfig(cfg)
 		}
 	}
-	cfg := readConfig()
-	cfg["token"], cfg["server"] = token, server
-	return filepath.Join(configDir(), "config.toml"), writeConfig(cfg)
+	cfg["token"] = token
+	return where, writeConfig(cfg)
 }

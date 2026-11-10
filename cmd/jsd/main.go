@@ -16,6 +16,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/fsaint/justshare/internal/backup"
 	"github.com/fsaint/justshare/internal/blob"
 	"github.com/fsaint/justshare/internal/server"
 	"github.com/fsaint/justshare/internal/share"
@@ -60,7 +61,7 @@ func loadSecret() ([]byte, error) {
 func main() {
 	root := &cobra.Command{Use: "jsd", Short: "Just Share server", SilenceUsage: true}
 	root.PersistentFlags().StringVar(&dataDir, "data", defaultDataDir(), "data directory (db, blobs, uploads)")
-	root.AddCommand(serveCmd(), tokenCmd())
+	root.AddCommand(serveCmd(), tokenCmd(), backupCmd())
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
@@ -68,6 +69,8 @@ func main() {
 
 func serveCmd() *cobra.Command {
 	var addr, base, contentBase, maxFile string
+	var trustCF bool
+	var ratePerSec float64
 	c := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the HTTP server",
@@ -90,7 +93,8 @@ func serveCmd() *cobra.Command {
 				return err
 			}
 			h, err := server.New(server.Config{Base: strings.TrimRight(base, "/"), ContentBase: strings.TrimRight(contentBase, "/"),
-				DataDir: dataDir, MaxFile: max, Secret: secret}, st, bl)
+				DataDir: dataDir, MaxFile: max, Secret: secret, TrustCF: trustCF,
+				Limits: server.Limits{PerSec: ratePerSec}}, st, bl)
 			if err != nil {
 				return err
 			}
@@ -115,6 +119,8 @@ func serveCmd() *cobra.Command {
 	c.Flags().StringVar(&base, "base", "http://localhost:8790", "public main URL")
 	c.Flags().StringVar(&contentBase, "content-base", "http://127.0.0.1:8790", "public content URL (different host)")
 	c.Flags().StringVar(&maxFile, "max-file", "5GB", "maximum size of one file")
+	c.Flags().BoolVar(&trustCF, "trust-cf", false, "trust CF-Connecting-IP from loopback (behind cloudflared on this box)")
+	c.Flags().Float64Var(&ratePerSec, "rate", server.DefaultLimits.PerSec, "requests/second per client IP (burst 120); negative disables")
 	return c
 }
 
@@ -184,5 +190,36 @@ func tokenCmd() *cobra.Command {
 		},
 	}
 	c.AddCommand(create, ls, revoke)
+	return c
+}
+
+func backupCmd() *cobra.Command {
+	var to string
+	var keep int
+	c := &cobra.Command{
+		Use:   "backup",
+		Short: "Snapshot the database and mirror blobs into --to (safe while serving)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if to == "" {
+				to = os.Getenv("JS_BACKUP_DIR")
+			}
+			if to == "" {
+				return errors.New("--to (or JS_BACKUP_DIR) is required")
+			}
+			st, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			r, err := backup.Run(cmd.Context(), st, filepath.Join(dataDir, "blobs"), to, keep, time.Now())
+			if err != nil {
+				return err
+			}
+			fmt.Println(r)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&to, "to", "", "backup directory (default $JS_BACKUP_DIR)")
+	c.Flags().IntVar(&keep, "keep", 7, "database snapshots to keep")
 	return c
 }

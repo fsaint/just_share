@@ -1,0 +1,9 @@
+# Tunnel for the home box only. The MacBook's dev tunnel (cce61bff…) is separate and untouched.
+tunnel: justshare
+credentials-file: /etc/cloudflared/justshare.json
+ingress:
+  - hostname: js.btv.pw
+    service: http://127.0.0.1:8790
+  - hostname: jsu.btv.pw
+    service: http://127.0.0.1:8790
+  - service: http_status:404

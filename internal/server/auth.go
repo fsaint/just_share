@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fsaint/justshare/internal/store"
 )
@@ -21,6 +22,11 @@ func (s *server) auth(scope string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		ip := clientIP(r, s.cfg.TrustCF)
+		if s.authLim != nil && s.authLim.blocked(ip) {
+			tooMany(w, time.Minute)
+			return
+		}
 		pt, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || pt == "" {
 			writeErr(w, http.StatusUnauthorized, "missing bearer token")
@@ -28,6 +34,9 @@ func (s *server) auth(scope string, next http.Handler) http.Handler {
 		}
 		tok, err := s.st.TokenByPlaintext(r.Context(), pt)
 		if errors.Is(err, store.ErrNotFound) {
+			if s.authLim != nil {
+				s.authLim.allow(ip) // charge the failure
+			}
 			writeErr(w, http.StatusUnauthorized, "invalid token")
 			return
 		} else if err != nil {

@@ -32,7 +32,10 @@ type testEnv struct {
 	dataDir string
 }
 
-func newTestServer(t *testing.T) *testEnv {
+func newTestServer(t *testing.T) *testEnv { t.Helper(); return newTestServerWith(t, nil) }
+
+// newTestServerWith lets a test adjust the Config (rate limiting is off unless mod sets Limits).
+func newTestServerWith(t *testing.T, mod func(*Config)) *testEnv {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "js.db"))
@@ -45,8 +48,12 @@ func newTestServer(t *testing.T) *testEnv {
 	var h http.Handler
 	env.ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(env.ts.Close)
-	h, err = New(Config{Base: env.ts.URL, ContentBase: "http://" + contentHost, DataDir: dir, MaxFile: 1 << 30,
-		Now: func() time.Time { return env.now }}, st, bl)
+	cfg := Config{Base: env.ts.URL, ContentBase: "http://" + contentHost, DataDir: dir, MaxFile: 1 << 30,
+		Now: func() time.Time { return env.now }, Limits: Limits{PerSec: -1}}
+	if mod != nil {
+		mod(&cfg)
+	}
+	h, err = New(cfg, st, bl)
 	if err != nil {
 		t.Fatal(err)
 	}

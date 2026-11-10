@@ -7,6 +7,12 @@
 <title>{{.Title}} · Just Share</title>
 <meta property="og:title" content="{{.Title}}">
 <meta property="og:site_name" content="Just Share">
+<meta property="og:type" content="website">
+{{if .CanonicalURL}}<meta property="og:url" content="{{.CanonicalURL}}">{{end}}
+{{if .OGDescription}}<meta property="og:description" content="{{.OGDescription}}">
+<meta name="description" content="{{.OGDescription}}">{{end}}
+{{if .OGImage}}<meta property="og:image" content="{{.OGImage}}">
+<meta name="twitter:card" content="summary_large_image">{{else}}<meta name="twitter:card" content="summary">{{end}}
 {{if .ManifestPath}}<link rel="alternate" type="application/json" href="{{.ManifestPath}}">{{end}}
 {{block "head" .}}{{end}}
 <link rel="stylesheet" href="/static/viewer.css">

@@ -1,0 +1,20 @@
+[Unit]
+Description=Just Share server (jsd)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=justshare
+Group=justshare
+StateDirectory=justshare
+ExecStart=/usr/local/bin/jsd --data /var/lib/justshare serve --addr 127.0.0.1:8790 --base https://js.btv.pw --content-base https://jsu.btv.pw --trust-cf
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/justshare
+
+[Install]
+WantedBy=multi-user.target

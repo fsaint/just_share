@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +17,12 @@ import (
 
 	"github.com/fsaint/justshare/internal/api"
 	"github.com/fsaint/justshare/internal/blob"
+	"github.com/fsaint/justshare/internal/exifgps"
+	"github.com/fsaint/justshare/internal/exifgps/exiftest"
 	"github.com/fsaint/justshare/internal/server"
 	"github.com/fsaint/justshare/internal/share"
 	"github.com/fsaint/justshare/internal/store"
+	"github.com/zalando/go-keyring"
 )
 
 func testServer(t *testing.T) string {
@@ -178,5 +184,76 @@ func TestLooksLikeMarkdown(t *testing.T) {
 		if LooksLikeMarkdown(s) != want {
 			t.Errorf("%q: want %v", s, want)
 		}
+	}
+}
+
+func TestPutStripsGPS(t *testing.T) {
+	testServer(t)
+	orig := exiftest.JPEG(exiftest.TIFF(binary.LittleEndian, true))
+	p := filepath.Join(t.TempDir(), "photo.jpg")
+	os.WriteFile(p, orig, 0o644)
+	stripped, changed := exifgps.Strip(orig)
+	if !changed {
+		t.Fatal("fixture has no GPS")
+	}
+	shaOf := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"put", p, "--json", "--no-copy"}, shaOf(stripped)},
+		{[]string{"put", p, "--json", "--no-copy", "--keep-gps"}, shaOf(orig)},
+	} {
+		out, errs, err := run(t, "", tc.args...)
+		if err != nil {
+			t.Fatal(err, errs)
+		}
+		var fr api.FinalizeResponse
+		json.Unmarshal([]byte(out), &fr)
+		if got := fr.Manifest.Files[0].SHA256; got != tc.want {
+			t.Fatalf("%v: uploaded sha %s, want %s", tc.args, got, tc.want)
+		}
+	}
+	if b, _ := os.ReadFile(p); !bytes.Equal(b, orig) {
+		t.Fatal("js modified the file on disk")
+	}
+}
+
+func TestPutStripsGPSFromHEIC(t *testing.T) {
+	testServer(t)
+	orig := append([]byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic\x00\x00\x00\x06Exif\x00\x00"),
+		exiftest.TIFF(binary.BigEndian, true)...)
+	p := filepath.Join(t.TempDir(), "IMG_0001.HEIC")
+	os.WriteFile(p, orig, 0o644)
+	out, errs, err := run(t, "", "put", p, "--json", "--no-copy")
+	if err != nil {
+		t.Fatal(err, errs)
+	}
+	var fr api.FinalizeResponse
+	json.Unmarshal([]byte(out), &fr)
+	stripped, _ := exifgps.Strip(orig)
+	h := sha256.Sum256(stripped)
+	if fr.Manifest.Files[0].SHA256 != hex.EncodeToString(h[:]) {
+		t.Fatal("HEIC was uploaded with its GPS")
+	}
+}
+
+func TestTokenSetRemembersServerWithKeychain(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("JS_NO_KEYCHAIN", "")
+	t.Setenv("JS_TOKEN", "")
+	t.Setenv("JS_SERVER", "")
+	t.Setenv("JS_CONFIG_DIR", t.TempDir())
+	if _, errs, err := run(t, "", "token", "set", "--server", "https://js.example/", "js_secret"); err != nil {
+		t.Fatal(err, errs)
+	}
+	if got := resolveServer(""); got != "https://js.example" {
+		t.Fatalf("server after token set = %q", got)
+	}
+	if got := resolveToken("https://js.example"); got != "js_secret" {
+		t.Fatalf("token = %q", got)
+	}
+	if readConfig()["token"] != "" {
+		t.Fatal("token written to the config file although the Keychain worked")
 	}
 }

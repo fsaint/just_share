@@ -23,6 +23,8 @@ type Config struct {
 	MaxFile     int64
 	Now         func() time.Time
 	Secret      []byte // HMAC key for viewer tickets; random if empty
+	TrustCF     bool   // trust CF-Connecting-IP from loopback peers (cloudflared on the same box)
+	Limits      Limits // per-IP rate limits; zero → DefaultLimits
 }
 
 type server struct {
@@ -32,6 +34,8 @@ type server struct {
 	contentHost string
 	main        *http.ServeMux
 	content     http.Handler
+	reqLim      *ipLimiter // nil when limiting is disabled
+	authLim     *ipLimiter
 }
 
 // New builds the jsd handler. Requests whose Host matches ContentBase get the content handler.
@@ -53,6 +57,7 @@ func New(cfg Config, st *store.Store, bl *blob.Store) (http.Handler, error) {
 		return nil, errors.New("invalid content base URL")
 	}
 	s := &server{cfg: cfg, st: st, bl: bl, contentHost: cu.Host, main: http.NewServeMux()}
+	s.setupLimits()
 	tus, err := s.tusHandler(filepath.Join(cfg.DataDir, "uploads"))
 	if err != nil {
 		return nil, err
@@ -75,6 +80,10 @@ func New(cfg Config, st *store.Store, bl *blob.Store) (http.Handler, error) {
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.reqLim != nil && !s.reqLim.allow(clientIP(r, s.cfg.TrustCF)) {
+		tooMany(w, time.Duration(float64(time.Second)/s.cfg.Limits.PerSec))
+		return
+	}
 	if r.Host == s.contentHost {
 		s.content.ServeHTTP(w, r)
 		return

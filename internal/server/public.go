@@ -27,6 +27,7 @@ const (
 func (s *server) routePublic(m *http.ServeMux) {
 	m.HandleFunc("GET /{slug}", s.viewer)
 	m.HandleFunc("GET /{slug}/raw", s.raw)
+	m.HandleFunc("GET /{slug}/thumb.jpg", s.thumb)
 	m.HandleFunc("GET /{slug}/raw/{path...}", s.raw)
 	m.HandleFunc("GET /static/viewer.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -44,6 +45,8 @@ type page struct {
 	HTML                   template.HTML
 	CSS                    template.CSS
 	Text                   string
+	OGImage, OGDescription string
+	CanonicalURL           string
 }
 
 func (s *server) renderPage(w http.ResponseWriter, code int, name string, p page) {
@@ -93,7 +96,14 @@ func (s *server) viewer(w http.ResponseWriter, r *http.Request) {
 			s.renderPage(w, 410, "gone", page{Title: "Expired", Slug: slug, Text: "This share is no longer available."})
 			return
 		}
-		s.renderPage(w, 200, "preview", page{Title: sh.Title, Slug: slug})
+		pv := page{Title: sh.Title, Slug: slug, CanonicalURL: s.cfg.Base + "/" + slug}
+		if files, err := s.st.Files(r.Context(), sh.ID, sh.CurrentVersion); err == nil && len(files) > 0 {
+			pv.OGDescription = ogDescription(sh.Kind, files[0])
+			if thumbEligible(sh, files[0], s.cfg.Now()) {
+				pv.OGImage = s.thumbURL(slug)
+			}
+		}
+		s.renderPage(w, 200, "preview", pv)
 		return
 	}
 	sh, err = s.st.ConsumeView(r.Context(), slug, isAgent(r), r.Referer(), s.cfg.Now())
@@ -116,6 +126,10 @@ func (s *server) viewer(w http.ResponseWriter, r *http.Request) {
 		DownloadURL: s.cfg.Base + "/" + sh.Slug + "/raw/" + api.EscapePath(f.Path) + "?dl=1&t=" + url.QueryEscape(t)}
 	if p.Title == "" {
 		p.Title = p.FileName
+	}
+	p.CanonicalURL, p.OGDescription = s.cfg.Base+"/"+sh.Slug, ogDescription(sh.Kind, f)
+	if thumbEligible(sh, f, s.cfg.Now()) {
+		p.OGImage = s.thumbURL(sh.Slug)
 	}
 	contentURL := s.cfg.ContentBase + "/" + sh.Slug + "/" + itoa(sh.CurrentVersion) + "/" + api.EscapePath(f.Path) + "?t=" + url.QueryEscape(t)
 	switch sh.Kind {

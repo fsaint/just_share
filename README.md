@@ -30,3 +30,9 @@ Expired content can be revived for 7 days, then it's purged.
 ## Agents
 Every share URL also resolves to JSON: `curl -H 'Accept: application/json' <url>` or `<url>.json`.
 The manifest lists each file's `raw_url`.
+
+## Privacy
+Photos (JPEG, HEIC, PNG, TIFF, WebP) have their GPS location removed by `js` before upload; camera, date and orientation stay. The file on your disk is not changed. `--keep-gps` opts out. Video location metadata is not stripped yet.
+
+## Hosting at home
+See [`deploy/README.md`](deploy/README.md): systemd units, a dedicated cloudflared tunnel for `js.btv.pw` / `jsu.btv.pw`, nightly `jsd backup`, and `make install` / `make deploy HOST=user@box`.

@@ -19,7 +19,12 @@ func (s *server) manifest(r *http.Request, sh store.Share) (api.Manifest, error)
 	if err != nil {
 		return api.Manifest{}, err
 	}
-	return api.BuildManifest(s.cfg.Base, sh, files, s.cfg.Now()), nil
+	m := api.BuildManifest(s.cfg.Base, sh, files, s.cfg.Now())
+	if len(files) > 0 && thumbEligible(sh, files[0], s.cfg.Now()) {
+		u := s.thumbURL(sh.Slug)
+		m.Media.ThumbnailURL = &u
+	}
+	return m, nil
 }
 
 func (s *server) writeManifest(w http.ResponseWriter, r *http.Request, code int, sh store.Share) {

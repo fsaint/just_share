@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Just Share backup nightly
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
