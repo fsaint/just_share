@@ -1,0 +1,19 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}} · Just Share</title>
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:site_name" content="Just Share">
+{{if .ManifestPath}}<link rel="alternate" type="application/json" href="{{.ManifestPath}}">{{end}}
+{{block "head" .}}{{end}}
+<link rel="stylesheet" href="/static/viewer.css">
+{{if .CSS}}<style>{{.CSS}}</style>{{end}}
+</head>
+<body class="kind-{{.Kind}}">
+<header class="bar"><span class="title">{{.Title}}</span>{{if .DownloadURL}}<a class="btn" href="{{.DownloadURL}}" download>Download</a>{{end}}</header>
+<main>{{template "content" .}}</main>
+</body>
+</html>{{end}}

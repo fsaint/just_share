@@ -3,3 +3,4 @@
 *.db
 .superpowers/
 .DS_Store
+.playwright-mcp/

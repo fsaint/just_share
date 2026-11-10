@@ -252,7 +252,7 @@ Reserved slugs, which `ValidCustomSlug` rejects: `v1, raw, mcp, healthz, llms.tx
 ### Task 7: Public viewer, raw, manifest, content host
 
 **Files:**
-- Create: `internal/server/public.go`, `internal/server/content.go`, `web/templates/{layout,html,markdown,image,video,file,text,gone}.tmpl`, `web/static/viewer.css`, `web/embed.go` (`go:embed`)
+- Create: `internal/server/public.go`, `internal/server/content.go`, `web/templates/{layout,html,markdown,image,video,document,file,text,gone,uploading}.tmpl`, `web/static/viewer.css`, `web/embed.go` (`go:embed`)
 - Test: `internal/server/public_test.go`
 
 **Interfaces:**
@@ -278,6 +278,10 @@ Reserved slugs, which `ValidCustomSlug` rejects: `v1, raw, mcp, healthz, llms.tx
     - Otherwise call `http.ServeContent` with the blob's `*os.File`, name and `created_at`. This gives Range and HEAD support.
     - `Content-Disposition: inline; filename*=UTF-8''…`
   - An inactive share gets 410 rendered with `gone.tmpl`. An unknown slug gets 404.
+  - **An unfinalized share** (created, still uploading, `current_version == 0`):
+    - The viewer returns 200 with `uploading.tmpl`: "Uploading…" plus `<meta http-equiv="refresh" content="3">`. No view is consumed.
+    - `/{slug}.json` and `Accept: application/json` return 202 `{"status":"uploading"}`.
+    - Raw returns 404.
 - Produces, on the content host only: `GET /{slug}/{version}/{path...}` serves the file from that version, using `http.ServeContent` for Range support.
   - Every response, including 404, carries the CSP sandbox header. The one exception is `application/pdf` responses, which carry `Content-Security-Policy: default-src 'none'; object-src 'self'` instead, because the sandbox breaks the browser PDF viewer, and PDF JS doesn't get DOM or cookie access in browser viewers anyway.
   - Every response also carries `nosniff` and `Referrer-Policy: no-referrer`. There are no other routes. The content host does not consume a view, because the viewer page already did.
@@ -293,6 +297,7 @@ Reserved slugs, which `ValidCustomSlug` rejects: `v1, raw, mcp, healthz, llms.tx
   - `TestOnceViaViewer`: on a share with `max_views=1`, the first `GET /{slug}` gives 200 and the second gives 410.
   - `TestManifestDoesNotConsumeView`: 3× `GET /{slug}.json` on a once share, then `GET /{slug}` still gives 200.
   - `TestAcceptJSONOnSlug`: `Accept: application/json` gets `Content-Type: application/json` and a `kind` field.
+  - `TestUploadingPage`: after create and before finalize, `GET /{slug}` gives 200 with a body containing `Uploading` and `http-equiv="refresh"`. `GET /{slug}.json` gives 202 with `{"status":"uploading"}`. After finalize, the viewer shows the content and `view_count` is 1, not counting the polls.
   - `TestExpiredManifest410`: the body is `{"status":"expired"}`.
 - [ ] **Step 2:** FAIL → **Step 3:** implement → **Step 4:** `go test -race ./internal/server/` PASS.
 - [ ] **Step 5:** Commit: `feat: public viewer, raw, manifest, sandboxed content host`.

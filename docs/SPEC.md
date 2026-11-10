@@ -11,6 +11,13 @@
 | 2026-11-06 | **Shares never expire by default.** Expiry only happens when you ask for it (`--ttl`, `--views`, `--once`, `js expire`). |
 | 2026-11-06 | **Plain MP4.** No transcoding service. |
 | 2026-11-06 | **$0 running cost, hosted at home.** No cloud services that bill. Everything runs on a home machine behind the existing Cloudflare Tunnel. |
+| 2026-11-06 | **Host: a Linux box / NAS at home, running systemd services.** It runs a static `jsd` binary and its own `cloudflared` tunnel (named `justshare`), separate from the MacBook's dev tunnel. Development happens on the MacBook. |
+| 2026-11-06 | **⌃⌘C on plain text shares it as a page**: Markdown if it looks like Markdown, otherwise text. |
+| 2026-11-06 | **Recording audio defaults to mic + system audio**, as two tracks. The toggles are remembered. |
+| 2026-11-06 | **Default shortcuts ⌃⌘C / ⌃⌘V / ⌃⌘S / ⌃⌘R**, all remappable. |
+| 2026-11-06 | **Paste before the upload finishes**: the link works immediately. Until the upload finalizes, the viewer shows an "Uploading…" page that refreshes itself into the content, and the manifest returns `202 {"status":"uploading"}`. |
+| 2026-11-06 | **Screenshots are PNG at full Retina resolution.** |
+| 2026-11-06 | **Photos: GPS metadata is stripped and the rest is kept.** This happens in the client (`js`) before hashing, so the sha256 covers the bytes actually published. |
 | 2026-11-06 | **The Mac app is a parallel clipboard** (§2b). Images matter most, then whole files (PDF, docx, …). Region screenshots and region recordings with audio feed the same stack. Only deliberate gestures add items. Folders of HTML/CSS/JS are left to the CLI. |
 
 ## Context
@@ -179,25 +186,28 @@ Agents both **publish** and **consume** shares. The rule: **any share URL resolv
 5. **Server and CLI share one Go module**, so API types, the manifest struct and the MCP tool definitions are written once.
 
 ### Hosting notes
-- **Existing setup**: the home Mac already runs `cloudflared` tunnel `cce61bff…`, which serves `reins-dev`, `anchorsite-portal` and `anchorsite-mcp.btv.pw`. Add two ingress rules before the catch-all:
+- **Host**: a Linux box / NAS at home running two **systemd** services:
+  - `jsd.service`: the static `jsd` binary (`GOOS=linux`), running as user `justshare` with `--data /var/lib/justshare`, `Restart=always`, plus hardening (`ProtectSystem=strict`, `ReadWritePaths=/var/lib/justshare`, `NoNewPrivileges=yes`).
+  - `cloudflared.service`: a **new tunnel `justshare`** on that box. It is separate from the MacBook's dev tunnel `cce61bff…`, which keeps serving `reins-dev` and the anchorsite apps. Its ingress:
   ```yaml
   - hostname: js.btv.pw
     service: http://localhost:8790
   - hostname: jsu.btv.pw
     service: http://localhost:8790
+  - service: http_status:404
   ```
-  Then run `cloudflared tunnel route dns cce61bff… js.btv.pw` and the same for `jsu.btv.pw`. TLS, DDoS protection and hiding the home IP all come free.
-- **Running `jsd`**: a launchd agent (`~/Library/LaunchAgents/pw.btv.jsd.plist`, `KeepAlive`) on the home Mac. A Docker image is optional for later.
+  Then run `cloudflared tunnel route dns justshare js.btv.pw` and the same for `jsu.btv.pw`. TLS, DDoS protection and hiding the home IP all come free.
+- **Development** happens on the MacBook against `http://localhost:8790`. Deploy is `scp dist/jsd-linux` plus `systemctl restart jsd`, wrapped in `make deploy HOST=…`.
 - **⚠️ Video and Cloudflare**: Cloudflare's self-serve terms discourage serving large amounts of video through the proxy unless you use their paid products. For a personal tool sending occasional clips this is very unlikely to matter, but you should know about it. If it ever does, the $0 fallback is to serve `jsu.btv.pw` as a DNS-only (grey-cloud) record with a router port-forward to `jsd`, with Let's Encrypt via `autocert` and DDNS through the Cloudflare API. That exposes the home IP for that hostname only.
 - **Home upload bandwidth** limits how fast viewers can stream video. Plain MP4 with Range support, `preload="metadata"` and `+faststart` (moov atom at the front, which `js --mp4` ensures) keeps playback start quick.
-- **Backups ($0)**: a nightly `sqlite3 .backup` plus `rsync` of `blobs/` to an external disk or NAS, or Time Machine if the data directory isn't excluded.
-- **Mac must stay awake**: `caffeinate` or Energy settings ("Prevent automatic sleeping when the display is off"). Add a health endpoint `GET /healthz`.
+- **Backups ($0)**: a nightly systemd timer runs `sqlite3 js.db ".backup"` plus `rsync` of `blobs/` to a second disk or the NAS's own snapshot or backup feature.
+- **Health**: `GET /healthz`. An optional Uptime Kuma or healthchecks.io free check.
 
 ## 4. Technology
 
 | Layer | Choice | Why |
 |---|---|---|
-| Server | **Go 1.23+, one binary `jsd`**: `net/http` (1.22 routing) or `chi`. HTML viewer with `html/template`. | Same language as the CLI, low memory, easy to run under launchd. |
+| Server | **Go 1.23+, one binary `jsd`**: `net/http` (1.22 routing) or `chi`. HTML viewer with `html/template`. | Same language as the CLI, low memory, easy to run under systemd. |
 | DB | **SQLite** via `modernc.org/sqlite` (pure Go, no cgo), WAL mode. `sqlc` for queries, `goose` for migrations. | Zero ops, more than enough for one user. |
 | Blob storage | Local filesystem, content-addressed. `http.ServeContent` for Range requests and video seeking. | $0, fast, simple to back up. |
 | Uploads | **`tusd`** (Go library) mounted at `/v1/uploads`. The CLI uses `go-tus` or a small hand-written client. | Resumable, and works under Cloudflare's 100 MB body cap. |
@@ -265,7 +275,7 @@ just_share/
   internal/render/        # markdown, html→md, thumbnails
   web/                    # dashboard + viewer templates/assets (go:embed)
   macos/JustShare/        # Xcode project, bundles ./dist/js
-  deploy/                 # launchd plist, cloudflared ingress snippet, backup script
+  deploy/                 # systemd units, cloudflared config, backup timer
   docs/SPEC.md
 ```
 
@@ -276,7 +286,7 @@ just_share/
 - Running cost: **$0** (the domain and Apple Developer account are already paid for).
 
 ## 10. Open questions
-1. **Which machine** runs `jsd`: this MacBook, which already runs the tunnel but sleeps and travels, or an always-on home machine such as a Mac mini or NAS? The answer decides whether the tunnel config moves too.
+1. ~~Which machine~~: decided as the Linux box / NAS with systemd. Its distro and architecture (amd64 or arm64) are still needed for the M2 build target.
 2. ~~Dashboard stack~~: decided as htmx + Go templates.
 
 ## 11. Milestones and how to verify each

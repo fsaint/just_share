@@ -5,12 +5,12 @@ Spec: [`docs/SPEC.md`](SPEC.md) (v0.3 + §2b parallel clipboard). Each milestone
 Decisions affecting the order:
 - **Dashboard stack**: htmx + Go templates.
 - **The Mac app moves up to M3**, because the parallel clipboard is the main way the product gets used. It needs only `js` and a token from `jsd token create`, not the dashboard.
-- **Host machine**: development happens on the MacBook. The always-on machine decision is a gate in M2.
+- **Host machine**: a Linux box / NAS with systemd (decided). Development happens on the MacBook.
 
 | # | Milestone | Delivers | Detailed plan | Depends on |
 |---|---|---|---|---|
 | M1 | **Server + CLI core (local)** | `jsd` on localhost and the `js` CLI: put / ls / info / read / expire / revive / rm. Viewer for html / markdown / image / video / **document (PDF inline)** / file. Sandboxed content host, JSON manifest, resumable tus uploads, expiry and purge, token auth. NDJSON progress with an early `created` event, which carries the URL before the upload finishes. | [`2026-11-06-m1-server-cli-core.md`](superpowers/plans/2026-11-06-m1-server-cli-core.md) | none |
-| M2 | **Public at home** | Ingress for `js.btv.pw` and `jsu.btv.pw` on the cloudflared tunnel, launchd plist, `/healthz`, nightly backup, rate limits, `noindex`, EXIF stripping, OG tags and thumbnails. Decide the always-on machine first. | written at start | M1 |
+| M2 | **Public at home** | Linux box with systemd: `jsd.service`, a new `justshare` cloudflared tunnel for `js.btv.pw` and `jsu.btv.pw`, a backup timer, `make deploy`. Rate limits, `noindex`, client-side GPS stripping in `js` (before hashing), OG tags and thumbnails. | written at start | M1 |
 | M3 | **Mac app: parallel clipboard** | Menu bar app bundling universal `js`. ⌃⌘C copy-to-Just-Share, which restores the system clipboard afterwards. ⌃⌘V paste-link. ⌃⌘S region screenshot. ⌃⌘R region recording with mic and system audio to MP4. The stack (thumbnails, progress, current item, expire/delete). HUD. Permission onboarding. LaunchAtLogin, Sparkle, notarized DMG, GoReleaser for `js`. | written at start | M1 (M2 for links usable outside the LAN) |
 | M4 | **Agent interface** | `/<slug>.md`, `/llms.txt`, comments API, `js comment`, `js mcp` (stdio) and `/mcp` (HTTP), Claude Code skill. | written at start | M1 |
 | M5 | **Viewer polish + dashboard + auth** | Passkeys, htmx dashboard, device-code `js login`, password shares, comments in the viewer, client-side docx/xlsx preview. | written at start | M1, M4 |

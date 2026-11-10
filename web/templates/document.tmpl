@@ -1,0 +1,1 @@
+{{define "content"}}{{if .IsPDF}}<iframe src="{{.AssetURL}}" class="full" title="{{.FileName}}"></iframe>{{else}}<div class="card"><div class="icon">📄</div><div class="name">{{.FileName}}</div><div class="meta">{{.Size}}</div><a class="btn primary" href="{{.DownloadURL}}" download>Download {{.FileName}}</a></div>{{end}}{{end}}
