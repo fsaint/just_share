@@ -1,6 +1,6 @@
 # M3a Mac App: Parallel Clipboard (testable slice) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A menu bar app you can run on the MacBook against local `jsd`: ⌃⌘C copies the selection to Just Share, ⌃⌘V pastes the current link, ⌃⌘S shares a region screenshot, and the stack lists the items.
 
@@ -52,8 +52,8 @@ public struct ProgressEvent: Codable, Equatable, Sendable {
 public struct LineBuffer { public mutating func append(_ data: Data) -> [String]; public mutating func flush() -> [String] }
 public func decodeProgress(_ line: String) -> ProgressEvent?   // nil for blank or non-JSON lines
 ```
-- [ ] Tests: `testDecodesCreatedEvent` (`{"phase":"created","url":"http://localhost:8790/k7Qz2mPa","slug":"k7Qz2mPa"}`), `testLineBufferReassemblesSplitLines` (one line delivered in three chunks, then two lines in one chunk), `testDecoderSkipsNonJSON`.
-- [ ] `swift test` fails, implement, passes. Commit `feat(mac): core package and NDJSON progress contract`.
+- [x] Tests: `testDecodesCreatedEvent` (`{"phase":"created","url":"http://localhost:8790/k7Qz2mPa","slug":"k7Qz2mPa"}`), `testLineBufferReassemblesSplitLines` (one line delivered in three chunks, then two lines in one chunk), `testDecoderSkipsNonJSON`.
+- [x] `swift test` fails, implement, passes. Commit `feat(mac): core package and NDJSON progress contract`.
 
 ### Task 2: `JSRunner`
 
@@ -80,8 +80,8 @@ public final class JSRunner: Sendable {
 }
 ```
 - `put` runs `js put <path> --progress=ndjson --no-copy [--title T]`. An `error` event, or a non-zero exit, throws `JSError`. The URL comes from `done` (falling back to `created`).
-- [ ] Tests use a fake `js` shell script written to a temp dir: `testPutStreamsEventsInOrder`, `testPutFailureSurfacesErrorEvent` (script prints `{"phase":"error","error":"no API token"}` and exits 1 → `JSError("no API token")`), `testMissingBinaryThrows`, `testListDecodesManifests` (fixture copied from real `js ls --json` output, including `"media":{"thumbnail_url":null}`), `testRunNonZeroExitUsesStderr`.
-- [ ] Fail, implement, pass. Commit `feat(mac): JSRunner drives the js CLI`.
+- [x] Tests use a fake `js` shell script written to a temp dir: `testPutStreamsEventsInOrder`, `testPutFailureSurfacesErrorEvent` (script prints `{"phase":"error","error":"no API token"}` and exits 1 → `JSError("no API token")`), `testMissingBinaryThrows`, `testListDecodesManifests` (fixture copied from real `js ls --json` output, including `"media":{"thumbnail_url":null}`), `testRunNonZeroExitUsesStderr`.
+- [x] Fail, implement, pass. Commit `feat(mac): JSRunner drives the js CLI`.
 
 ### Task 3: `StackStore`
 
@@ -115,8 +115,8 @@ public struct StackItem: Identifiable, Codable, Equatable {
 - `apply`: `created` sets url and slug; `upload` sets `.uploading(bytes/total)`; `done` sets `.done` and url. Progress never goes backwards.
 - `merge`: updates views and status of items whose slug matches; inserts unknown remote shares (state `.done`) in `createdAt` order; drops `.done` items whose slug is no longer in a remote list that is shorter than its limit; never changes `currentID` unless the current item was dropped (then the newest becomes current).
 - Items dropped by the cap of 20 are the oldest. Persistence is JSON at `fileURL`; in-flight items load back as `.failed("Interrupted")`.
-- [ ] Tests: `testNewestBecomesCurrent`, `testSelectMakesCurrent`, `testCapOfTwenty`, `testCreatedEventMakesURLAvailableBeforeDone`, `testCurrentURLNilWhenEmptyOrFailedBeforeCreated`, `testFailedItemKeepsSourceForRetry`, `testMergeAddsCLISharesAndUpdatesViews`, `testMergeKeepsCurrent`, `testPersistenceRoundTripMarksInFlightInterrupted`.
-- [ ] Fail, implement, pass. Commit `feat(mac): stack model`.
+- [x] Tests: `testNewestBecomesCurrent`, `testSelectMakesCurrent`, `testCapOfTwenty`, `testCreatedEventMakesURLAvailableBeforeDone`, `testCurrentURLNilWhenEmptyOrFailedBeforeCreated`, `testFailedItemKeepsSourceForRetry`, `testMergeAddsCLISharesAndUpdatesViews`, `testMergeKeepsCurrent`, `testPersistenceRoundTripMarksInFlightInterrupted`.
+- [x] Fail, implement, pass. Commit `feat(mac): stack model`.
 
 ### Task 4: Pasteboard capture
 
@@ -134,8 +134,8 @@ public enum PasteboardCapture {
 }
 ```
 - `read` returns no captures when `pb.changeCount == changeCount`. Otherwise, in priority order: file URLs (each existing regular file is a capture with `isTemp == false`; directories are counted in `skippedFolders`) → image (written as `<tempDir>/<uuid>/image.png`, kind `image`, title `Image`) → HTML (`selection.html`, kind `html`, title from the plain-text flavour when present) → plain text (`note.md` when `looksLikeMarkdown`, else `note.txt`).
-- [ ] Tests on `NSPasteboard.withUniqueName()`: `testReadReturnsEmptyWhenChangeCountUnchanged`, `testFileURLsWinOverImage`, `testFolderIsSkippedAndCounted`, `testImageBecomesPNG` (TIFF in, PNG signature out), `testHTMLWinsOverPlainText`, `testMarkdownTextGetsMdExtension`, `testPlainTextGetsTxt`, `testSnapshotRestoreRoundTripsMultipleItemsAndTypes`, `testLooksLikeMarkdownMatchesGoCases`, `testTitleFromText`.
-- [ ] Fail, implement, pass. Commit `feat(mac): pasteboard capture and clipboard snapshot`.
+- [x] Tests on `NSPasteboard.withUniqueName()`: `testReadReturnsEmptyWhenChangeCountUnchanged`, `testFileURLsWinOverImage`, `testFolderIsSkippedAndCounted`, `testImageBecomesPNG` (TIFF in, PNG signature out), `testHTMLWinsOverPlainText`, `testMarkdownTextGetsMdExtension`, `testPlainTextGetsTxt`, `testSnapshotRestoreRoundTripsMultipleItemsAndTypes`, `testLooksLikeMarkdownMatchesGoCases`, `testTitleFromText`.
+- [x] Fail, implement, pass. Commit `feat(mac): pasteboard capture and clipboard snapshot`.
 
 ### Task 5: App shell, stack UI, uploads, drag onto the icon
 
@@ -157,8 +157,8 @@ enum HUD { @MainActor static func show(_ text: String) }   // non-activating pan
 - `refresh()` runs when the popover opens and after each upload finishes.
 - HUD copy: "Copied to Just Share", "Link ready ✓", "Nothing selected", "Nothing to paste", "Folders: use the js CLI", and the error text from `js` on failure.
 - Makefile: `js-universal` (lipo of arm64 + amd64 into `macos/build/js`), `app` (xcodegen + xcodebuild Debug into `macos/build/`, `js` copied to `Contents/MacOS/js` and signed), `app-run` (builds and opens it), `app-test` (`swift test` in the core package).
-- [ ] `make app-test && make app` succeed. Launch the app with `JS_SERVER`/config pointing at a dev `jsd`; a file dropped through `AppModel.share` (driven by a `--share <path>` launch argument used only for this check) reaches the server and `js ls` shows it.
-- [ ] Commit `feat(mac): menu bar app shell, stack and uploads`.
+- [x] `make app-test && make app` succeed. Launch the app with `JS_SERVER`/config pointing at a dev `jsd`; a file dropped through `AppModel.share` (driven by a `--share <path>` launch argument used only for this check) reaches the server and `js ls` shows it.
+- [x] Commit `feat(mac): menu bar app shell, stack and uploads`.
 
 ### Task 6: Gestures: ⌃⌘C, ⌃⌘V, ⌃⌘S, settings
 
@@ -173,7 +173,7 @@ public func displayLocalRect(selection: CGRect, screenFrame: CGRect) -> CGRect
 - Paste link (⌃⌘V): no current URL → HUD "Nothing to paste" and stop. Otherwise snapshot, put the URL on the pasteboard, post ⌘V, restore after 0.4 s.
 - Screenshot (⌃⌘S): needs Screen Recording (`CGPreflightScreenCaptureAccess` / `CGRequestScreenCaptureAccess` on first use). One borderless overlay window per screen with a crosshair cursor and a dimmed background; drag a rectangle, Esc cancels, a drag smaller than 4 pt cancels. Capture with `SCScreenshotManager.captureImage(contentFilter:configuration:)`: filter = the display excluding this app's windows, `sourceRect` = `displayLocalRect(...)`, width/height = rect × the screen's `backingScaleFactor`, no cursor. PNG named `Screenshot <yyyy-MM-dd HH.mm.ss>.png`.
 - Settings window (from the popover's gear menu, with Quit): three `KeyboardShortcuts.Recorder`s, the server URL and token fields (saved with `js token set`), permission status rows with "Open System Settings" buttons.
-- [ ] Tests: `testDisplayLocalRectFlipsYOnPrimary` (screen 0,0,1440×900, selection 100,700,200×100 → 100,100,200×100), `testDisplayLocalRectOnSecondaryScreenToTheLeft` (screen −1920,0,1920×1080, selection −1820,980,300×50 → 100,50,300×50).
-- [ ] `make app-test && make app` succeed; the app launches and registers its hotkeys without a crash (checked in the unified log).
-- [ ] Update `README.md` (Mac app section: how to build, run, grant permissions, and the §11 M3 checks that apply) and `docs/PLAN.md` (M3 split into M3a/M3b, link this plan, fix the M4 plan link).
-- [ ] Commit `feat(mac): copy, paste-link and screenshot gestures`.
+- [x] Tests: `testDisplayLocalRectFlipsYOnPrimary` (screen 0,0,1440×900, selection 100,700,200×100 → 100,100,200×100), `testDisplayLocalRectOnSecondaryScreenToTheLeft` (screen −1920,0,1920×1080, selection −1820,980,300×50 → 100,50,300×50).
+- [x] `make app-test && make app` succeed; the app launches and registers its hotkeys without a crash (checked in the unified log).
+- [x] Update `README.md` (Mac app section: how to build, run, grant permissions, and the §11 M3 checks that apply) and `docs/PLAN.md` (M3 split into M3a/M3b, link this plan, fix the M4 plan link).
+- [x] Commit `feat(mac): copy, paste-link and screenshot gestures`.

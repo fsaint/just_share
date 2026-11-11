@@ -1,0 +1,57 @@
+name: JustShare
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  JustShareCore:
+    path: ../JustShareCore
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: 2.0.0
+targets:
+  JustShare:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    dependencies:
+      - package: JustShareCore
+      - package: KeyboardShortcuts
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Just Share
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "1"
+        LSUIElement: true
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: ""
+    settings:
+      base:
+        PRODUCT_NAME: Just Share
+        PRODUCT_BUNDLE_IDENTIFIER: pw.btv.justshare
+        SWIFT_VERSION: "5"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "1"
+        # Not sandboxed: the app runs the bundled js and posts ⌘C/⌘V key events.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: NO
+    postBuildScripts:
+      - name: Bundle js
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          SRC="${SRCROOT}/../build/js"
+          DST="${BUILT_PRODUCTS_DIR}/${EXECUTABLE_FOLDER_PATH}/js"
+          if [ ! -x "$SRC" ]; then
+            echo "error: $SRC is missing. Build with 'make app' from the repo root."
+            exit 1
+          fi
+          cp -f "$SRC" "$DST"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --identifier pw.btv.justshare.js "$DST"

@@ -153,11 +153,11 @@ public final class StackStore: ObservableObject {
             result[i].thumbnailURL = r.thumbnailURL
             if result[i].state == .done, result[i].title != r.title { result[i].title = r.title }
         }
-        if complete {
-            result.removeAll { item in
-                guard item.state == .done, let slug = item.slug else { return false }
-                return remoteBySlug[slug] == nil
-            }
+        // Shares expired elsewhere leave the stack. So do shares the server no longer lists at all.
+        result.removeAll { item in
+            guard item.state == .done, let slug = item.slug else { return false }
+            if let r = remoteBySlug[slug] { return r.status != "active" }
+            return complete
         }
         let known = Set(result.compactMap(\.slug))
         for r in remote where !known.contains(r.slug) && r.status == "active" {

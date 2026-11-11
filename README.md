@@ -1,7 +1,7 @@
 # Just Share
 
 Get a link for a file, an image, a video, a Markdown note or an HTML report, straight from the
-command line, and soon from a macOS menu bar app that works like a second clipboard.
+command line, or from a macOS menu bar app that works like a second clipboard.
 Self-hosted at home and free to run. See [`docs/SPEC.md`](docs/SPEC.md) and [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Pieces
@@ -26,6 +26,29 @@ pbpaste | ./dist/js - --md --title "Meeting notes"
 
 Shares never expire unless you ask (`--ttl 24h`, `--views 5`, `--once`, `js expire`).
 Expired content can be revived for 7 days, then it's purged.
+
+## Mac app (parallel clipboard)
+A menu bar app with its own copy and paste. The system ⌘C/⌘V and clipboard are left alone.
+
+```sh
+make run-dev      # terminal 1: the server
+make token-dev    # prints a js_… token
+make app-run      # builds and opens "Just Share" (a link icon in the menu bar)
+```
+Click the icon, open the gear menu → Settings…, paste the token and press "Save and test".
+
+| Shortcut | What it does |
+|---|---|
+| ⌃⌘C | Shares the selection: files in Finder, an image, a web selection, or text. |
+| ⌃⌘V | Types the current item's link at the cursor. It works before the upload finishes. |
+| ⌃⌘S | Drag a region of the screen to share it as a PNG. Esc cancels. |
+
+You can also drop files onto the icon. Click an item in the list to make it the one ⌃⌘V pastes.
+macOS asks for Accessibility the first time you use ⌃⌘C or ⌃⌘V, and for Screen Recording the first
+time you use ⌃⌘S (relaunch the app after allowing that one). Shortcuts can be changed in Settings.
+
+The logic lives in `macos/JustShareCore` (`make app-test`); the app in `macos/JustShare` (xcodegen).
+Region recording (⌃⌘R), launch at login and a notarized download are not built yet.
 
 ## Agents
 Every share URL also resolves to JSON: `curl -H 'Accept: application/json' <url>` or `<url>.json`.

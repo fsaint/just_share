@@ -43,3 +43,37 @@ token-dev: build
 
 clean:
 	rm -rf dist
+
+# --- Mac app (macos/) -------------------------------------------------------
+# Signed with your own Apple Distribution identity when there is one, so macOS keeps the
+# Accessibility and Screen Recording grants across rebuilds. Ad hoc ("-") otherwise.
+SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Distribution: [^"]*\)".*/\1/p' | head -1)
+ifeq ($(strip $(SIGN_IDENTITY)),)
+SIGN_IDENTITY := -
+endif
+APP_BUILD := macos/build
+APP       := $(APP_BUILD)/Build/Products/Debug/Just Share.app
+
+.PHONY: js-universal app app-run app-test
+
+js-universal:
+	mkdir -p $(APP_BUILD)
+	GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o $(APP_BUILD)/js-arm64 ./cmd/js
+	GOOS=darwin GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(APP_BUILD)/js-amd64 ./cmd/js
+	lipo -create -output $(APP_BUILD)/js $(APP_BUILD)/js-arm64 $(APP_BUILD)/js-amd64
+
+app-test:
+	cd macos/JustShareCore && swift test
+
+app: js-universal
+	cd macos/JustShare && xcodegen generate --quiet
+	xcodebuild -project macos/JustShare/JustShare.xcodeproj -scheme JustShare -configuration Debug \
+		-derivedDataPath $(APP_BUILD) -quiet build
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier pw.btv.justshare.js "$(APP)/Contents/MacOS/js"
+	codesign --force --sign "$(SIGN_IDENTITY)" "$(APP)"
+	@echo "built $(APP)"
+
+# Quits a running copy, then opens the fresh build.
+app-run: app
+	-osascript -e 'tell application id "pw.btv.justshare" to quit' 2>/dev/null
+	open "$(APP)"
