@@ -52,6 +52,9 @@ type page struct {
 func (s *server) renderPage(w http.ResponseWriter, code int, name string, p page) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
+	// Never in a shared cache: pages carry per-view tickets, and the video player lives on a .mp4
+	// URL that Cloudflare caches by extension while ignoring Vary.
+	h.Set("Cache-Control", "private, no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -276,13 +279,27 @@ func (s *server) raw(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, u, http.StatusFound)
 		return
 	}
+	ctype := fileMIME(f)
+	q := r.URL.Query()
+	download := q.Get("dl") == "1" || q.Get("download") == "1"
+	if strings.HasPrefix(ctype, "video/") {
+		w.Header().Add("Vary", "Sec-Fetch-Dest")
+		// A browser opening the link itself gets a phone-sized player; media elements, curl and
+		// unfurlers (any other Sec-Fetch-Dest, or none) get the bytes.
+		if !download && r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Dest") == "document" {
+			if !ticketed {
+				tk = s.ticket(sh.Slug, sh.CurrentVersion) // the view was just consumed above
+			}
+			s.player(w, sh, f, tk)
+			return
+		}
+	}
 	disp := "inline"
-	if r.URL.Query().Get("dl") == "1" {
+	if download {
 		disp = "attachment"
 	}
 	w.Header().Set("Content-Disposition", disp+"; filename*=UTF-8''"+url.PathEscape(path.Base(f.Path)))
 	w.Header().Set("X-Robots-Tag", "noindex")
-	ctype := fileMIME(f)
 	w.Header().Set("Content-Security-Policy", rawSandboxCSP)
 	if ctype == "application/pdf" {
 		if head, _ := s.readBlob(f.SHA256, 5); string(head) == "%PDF-" {
@@ -292,6 +309,19 @@ func (s *server) raw(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.serveBlob(w, r, f, ctype, sh.UpdatedAt)
+}
+
+// player renders the video page for a raw video URL opened in a browser. The <video> src is the
+// same raw URL with a ticket, so loading and seeking never consume further views.
+func (s *server) player(w http.ResponseWriter, sh store.Share, f store.File, tk string) {
+	raw := s.cfg.Base + "/" + sh.Slug + "/raw/" + api.EscapePath(f.Path)
+	p := page{Title: sh.Title, Slug: sh.Slug, Kind: string(share.KindVideo), FileName: path.Base(f.Path), MIME: f.MIME,
+		Size: humanSize(f.Size), AssetURL: raw + "?t=" + url.QueryEscape(tk), DownloadURL: raw + "?download=1&t=" + url.QueryEscape(tk),
+		CanonicalURL: s.cfg.Base + "/" + sh.Slug, OGDescription: ogDescription(sh.Kind, f)}
+	if p.Title == "" {
+		p.Title = p.FileName
+	}
+	s.renderPage(w, 200, "video", p)
 }
 
 // rawSandboxCSP neutralizes anything opened directly from a main-host raw URL.
