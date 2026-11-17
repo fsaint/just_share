@@ -27,7 +27,7 @@ final class SettingsWindowController {
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @AppStorage("serverURL") private var server = "http://localhost:8790"
+    @AppStorage("serverURL") private var server = "https://js.btv.pw"
     @State private var token = ""
     @State private var saving = false
     @State private var message: String?

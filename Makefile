@@ -54,7 +54,7 @@ endif
 APP_BUILD := macos/build
 APP       := $(APP_BUILD)/Build/Products/Debug/Just Share.app
 
-.PHONY: js-universal app app-run app-test
+.PHONY: js-universal app app-run app-test app-install
 
 js-universal:
 	mkdir -p $(APP_BUILD)
@@ -77,3 +77,15 @@ app: js-universal
 app-run: app
 	-osascript -e 'tell application id "pw.btv.justshare" to quit' 2>/dev/null
 	open "$(APP)"
+
+# Installs the app in /Applications and puts its bundled (signed) js on the PATH, so the CLI and
+# the app share one binary and one Keychain grant.
+JS_LINK ?= $(HOME)/.local/bin/js
+app-install: app
+	-osascript -e 'tell application id "pw.btv.justshare" to quit' 2>/dev/null
+	rm -rf "/Applications/Just Share.app"
+	ditto "$(APP)" "/Applications/Just Share.app"
+	mkdir -p $(dir $(JS_LINK))
+	ln -sf "/Applications/Just Share.app/Contents/MacOS/js" "$(JS_LINK)"
+	open "/Applications/Just Share.app"
+	@echo "installed /Applications/Just Share.app and $(JS_LINK)"

@@ -14,6 +14,7 @@ make test                 # vet + race tests
 make token-dev            # prints a js_… token (shown once)
 make run-dev              # jsd on http://localhost:8790 (content host http://127.0.0.1:8790)
 
+export JS_SERVER=http://localhost:8790   # js defaults to https://js.btv.pw
 export JS_TOKEN=js_…      # or: ./dist/js token set
 ./dist/js report.html     # ✓ http://localhost:8790/k7Qz2mPa  (copied)
 ./dist/js notes.md --once
@@ -34,6 +35,7 @@ A menu bar app with its own copy and paste. The system ⌘C/⌘V and clipboard a
 make run-dev      # terminal 1: the server
 make token-dev    # prints a js_… token
 make app-run      # builds and opens "Just Share" (a link icon in the menu bar)
+make app-install  # copies it to /Applications and links ~/.local/bin/js to its bundled js
 ```
 Click the icon, open the gear menu → Settings…, paste the token and press "Save and test".
 

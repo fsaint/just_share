@@ -14,7 +14,7 @@ import (
 const keyringService = "justshare"
 
 // DefaultServer is used when nothing else is configured.
-const DefaultServer = "http://localhost:8790"
+const DefaultServer = "https://js.btv.pw"
 
 func configDir() string {
 	if d := os.Getenv("JS_CONFIG_DIR"); d != "" {
