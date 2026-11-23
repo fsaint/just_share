@@ -11,6 +11,8 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
     private let popover = NSPopover()
     private var cancellables: Set<AnyCancellable> = []
     private let settings: SettingsWindowController
+    /// Screen y of the popover's top edge when it opened; see `popoverResized`.
+    private var popoverTop: CGFloat = 0
 
     init(model: AppModel) {
         self.model = model
@@ -53,10 +55,36 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
             return
         }
         guard let button = statusItem.button else { return }
+        // The hosting view does not lay out while the popover is closed, so its size is stale by
+        // the time it opens. Measure it first, or the popover is placed for the old height and
+        // then grows upward past the top of the screen.
+        if let view = popover.contentViewController?.view {
+            view.layoutSubtreeIfNeeded()
+            popover.contentSize = view.fittingSize
+        }
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        pinTop()
         Task { await model.refresh() }
+    }
+
+    /// The stack can grow while the popover is open (the refresh adds rows), and the popover's
+    /// window grows upward from its bottom edge. Hold its top edge instead.
+    private func pinTop() {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
+        guard let window = popover.contentViewController?.view.window else { return }
+        popoverTop = window.frame.maxY
+        NotificationCenter.default.addObserver(self, selector: #selector(popoverResized(_:)),
+                                               name: NSWindow.didResizeNotification, object: window)
+    }
+
+    @objc private func popoverResized(_ note: Notification) {
+        guard let window = note.object as? NSWindow, popover.isShown else { return }
+        let frame = window.frame
+        if abs(frame.maxY - popoverTop) > 0.5 {
+            window.setFrameOrigin(NSPoint(x: frame.minX, y: popoverTop - frame.height))
+        }
     }
 
     private func openSettings() {
