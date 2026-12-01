@@ -69,12 +69,12 @@ func TestComments(t *testing.T) {
 	sh := published(t, s, NewShare{Collab: true}, shaA)
 	other := published(t, s, NewShare{Collab: true}, shaA)
 	now := time.Now()
-	root, err := s.AddComment(ctx, sh.ID, Comment{Version: 1, Author: "Ana", Body: "why?", Quote: "para", CreatedAt: now})
+	root, err := s.AddComment(ctx, sh.ID, Comment{Version: 1, Author: "Ana", Body: "why?", Anchor: "h1", Quote: "para", CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reply, err := s.AddComment(ctx, sh.ID, Comment{ParentID: &root.ID, Version: 1, Author: "Bob", Body: "because", CreatedAt: now})
-	if err != nil || reply.Quote != "para" || reply.ParentID == nil {
+	if err != nil || reply.Quote != "para" || reply.Anchor != "h1" || reply.ParentID == nil {
 		t.Fatalf("reply: %+v %v", reply, err)
 	}
 	// No replies to replies, none across shares.
@@ -113,5 +113,40 @@ func TestComments(t *testing.T) {
 	}
 	if n, _ := s.CountComments(ctx, sh.ID); n != 0 {
 		t.Fatalf("replies left behind: %d", n)
+	}
+}
+
+func TestPendingBaseGuardsOwnerVersion(t *testing.T) {
+	s := open(t)
+	sh := published(t, s, NewShare{Collab: true}, shaA)
+	one := 1
+	if err := s.SetPendingBase(ctx, sh.ID, &one); err != nil {
+		t.Fatal(err)
+	}
+	s.AddLinkVersion(ctx, sh.ID, 1, mdFile(shaB), "Ana")
+	if _, err := s.AddVersion(ctx, sh.ID, mdFile(shaA)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("owner version over an unseen link edit: %v", err)
+	}
+	s.SetPendingBase(ctx, sh.ID, nil)
+	if v, err := s.AddVersion(ctx, sh.ID, mdFile(shaA)); err != nil || v != 3 {
+		t.Fatalf("unchecked owner version: %d %v", v, err)
+	}
+	if _, err := s.AddVersion(ctx, 9999, mdFile(shaA)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing share: %v", err)
+	}
+}
+
+func TestPurgeRemovesComments(t *testing.T) {
+	s := open(t)
+	sh := published(t, s, NewShare{Collab: true}, shaA)
+	now := time.Now()
+	root, _ := s.AddComment(ctx, sh.ID, Comment{Author: "Ana", Body: "a", CreatedAt: now})
+	s.AddComment(ctx, sh.ID, Comment{ParentID: &root.ID, Author: "Bob", Body: "b", CreatedAt: now})
+	s.Delete(ctx, sh.ID, now.Add(-48*time.Hour))
+	if _, err := s.PurgeCandidates(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.CountComments(ctx, sh.ID); n != 0 {
+		t.Fatalf("%d comments survive the purge", n)
 	}
 }

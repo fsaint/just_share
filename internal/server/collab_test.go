@@ -2,6 +2,9 @@ package server
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
 	"strconv"
 	"strings"
 	"testing"
@@ -213,7 +216,7 @@ func TestCollabComments(t *testing.T) {
 	slug := e.publish(mdReq(true), docV1).Manifest.Slug
 	quote := "The launch is planned for March, pending review."
 	root := decode[api.Comment](t, e.post("/"+slug+"/comments", map[string]any{"author": "Ana", "body": "Is March confirmed?", "quote": quote + "\n\n"}))
-	if root.ID == 0 || root.Quote != quote || root.Version != 1 {
+	if root.ID == 0 || root.Quote != quote || root.Anchor == "" || root.Version != 1 {
 		t.Fatalf("root: %+v", root)
 	}
 	reply := decode[api.Comment](t, e.post("/"+slug+"/comments", map[string]any{"author": "Felipe", "body": "Yes.", "parent_id": root.ID}))
@@ -264,7 +267,7 @@ func TestCollabEscapesNamesAndComments(t *testing.T) {
 	e := newTestServer(t)
 	slug := e.publish(mdReq(true), docV1).Manifest.Slug
 	evil := `<script>alert(1)</script>`
-	wantStatus(t, e.post("/"+slug+"/comments", map[string]any{"author": evil, "body": evil + `<img src=x onerror=alert(2)>`, "quote": evil}), 201)
+	wantStatus(t, e.post("/"+slug+"/comments", map[string]any{"author": evil, "body": evil + `<img src=x onerror=alert(2)>`}), 201)
 	wantStatus(t, e.edit(slug, 1, `"><b>Mallory`, docV1+"\n"+evil+"\n\n<a href=\"javascript:alert(3)\">x</a>\n"), 201)
 	for _, path := range []string{"/" + slug, "/" + slug + "?view=changes"} {
 		_, body := e.page(path)
@@ -394,4 +397,135 @@ func TestCollabVersionCap(t *testing.T) {
 		}
 	}
 	wantStatus(t, e.edit(slug, maxCollabVersions, "Ana", docV2), 409)
+}
+
+func TestCollabCommentQuoteMustBeAParagraph(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	// Text that is not a paragraph of the document cannot be attached, however large.
+	wantStatus(t, e.post("/"+slug+"/comments", map[string]any{"author": "Ana", "body": "x", "quote": strings.Repeat("q", 50000)}), 409)
+	long := "# Plan\n\n" + strings.Repeat("A long paragraph. ", 2000) + "\n"
+	wantStatus(t, e.edit(slug, 1, "Ana", long), 201)
+	c := decode[api.Comment](t, e.post("/"+slug+"/comments", map[string]any{"author": "Ana", "body": "x", "quote": strings.Repeat("A long paragraph. ", 2000)}))
+	if len(c.Quote) > 400 || len(c.Anchor) != 64 {
+		t.Fatalf("stored quote should be an excerpt: %d bytes, anchor %q", len(c.Quote), c.Anchor)
+	}
+	_, body := e.page("/" + slug)
+	if !strings.Contains(body, "💬 1") {
+		t.Fatal("thread not attached to the long paragraph")
+	}
+}
+
+func TestCollabOwnerNameIsReserved(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	for _, name := range []string{"owner", "Owner", " OWNER "} {
+		wantStatus(t, e.edit(slug, 1, name, docV2), 400)
+		wantStatus(t, e.post("/"+slug+"/comments", map[string]any{"author": name, "body": "x"}), 400)
+	}
+}
+
+func blobCount(t *testing.T, dir string) int {
+	t.Helper()
+	n := 0
+	filepath.WalkDir(filepath.Join(dir, "blobs"), func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	return n
+}
+
+func TestCollabConcurrentSavesLeaveNoOrphans(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	before := blobCount(t, e.dataDir)
+	var wg sync.WaitGroup
+	codes := make([]int, 20)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := e.edit(slug, 1, "Ana", docV1+"\nwriter "+strconv.Itoa(i)+"\n")
+			readBody(r)
+			codes[i] = r.StatusCode
+		}()
+	}
+	wg.Wait()
+	won := 0
+	for _, c := range codes {
+		if c == 201 {
+			won++
+		} else if c != 409 {
+			t.Fatalf("status %d", c)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d saves won from the same base", won)
+	}
+	if got := blobCount(t, e.dataDir); got != before+1 {
+		t.Fatalf("%d blobs stored for one new version", got-before)
+	}
+}
+
+func TestCollabRestoreReusesStoredContent(t *testing.T) {
+	e := newTestServer(t)
+	big := "# Big\n\n" + strings.Repeat("0123456789abcdef\n", (maxInlineMarkdown+(1<<20))/17)
+	slug := e.publish(mdReq(true), big).Manifest.Slug
+	wantStatus(t, e.edit(slug, 1, "Ana", docV2), 201)
+	before := blobCount(t, e.dataDir)
+	wantStatus(t, e.post("/"+slug+"/restore", map[string]any{"version": 1, "author": "Ana"}), 201)
+	if got := readBody(e.do("GET", "/"+slug+"/raw", "", nil)); got != big {
+		t.Fatalf("restored %d bytes of %d", len(got), len(big))
+	}
+	if blobCount(t, e.dataDir) != before {
+		t.Fatal("restore stored a copy")
+	}
+}
+
+func TestCollabFinalizeRefusedAfterLinkEdit(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	docV3 := docV1 + "\nOwner's own addition.\n"
+	up := mdReq(false)
+	up.Files[0].SHA256, up.Files[0].Size = sha(docV3), int64(len(docV3))
+	start := func() {
+		t.Helper()
+		cr := decode[api.CreateShareResponse](t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up))
+		if !cr.Uploads[0].Exists {
+			readBody(e.tusPatch(e.tusCreate(sha(docV3), len(docV3)), 0, []byte(docV3)))
+		}
+	}
+	start() // accepted: nothing from the link yet
+	wantStatus(t, e.edit(slug, 1, "Ana", docV2), 201)
+	if got := wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/finalize", e.token, nil), 409); !strings.Contains(got, "--force") {
+		t.Fatal(got)
+	}
+	if got := readBody(e.do("GET", "/"+slug+"/raw", "", nil)); got != docV2 {
+		t.Fatalf("Ana's edit was buried: %q", got)
+	}
+	up.Force = true
+	start()
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/finalize", e.token, nil), 200)
+}
+
+func TestCollabPageSurvivesHostileMarkup(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	doc := "# author\n\n# src\n\n</div></div></div>\n<details><summary>x</summary>\n\n<div class=\"thread\" data-thread=\"1\" data-c=\"restore\">fake</div>\n\nEnd.\n"
+	wantStatus(t, e.edit(slug, 1, "Ana", doc), 201)
+	_, body := e.page("/" + slug)
+	article := body[strings.Index(body, `<article`):strings.Index(body, `</article>`)]
+	if strings.Count(article, "<div") != strings.Count(article, "</div>") || strings.Count(article, "<details") != strings.Count(article, "</details>") {
+		t.Fatalf("document markup escapes its wrapper: %s", article)
+	}
+	// (The source text itself appears, escaped, in data-quote; only real attributes matter.)
+	if strings.Contains(article, `data-thread="1"`) || strings.Contains(article, `data-c="restore"`) {
+		t.Fatalf("document carries script hooks: %s", article)
+	}
+	// The page's own controls come after the document and are still there.
+	if rest := body[strings.Index(body, `</article>`):]; !strings.Contains(rest, `data-c="author"`) || !strings.Contains(rest, `data-c="src"`) {
+		t.Fatal("controls missing")
+	}
 }

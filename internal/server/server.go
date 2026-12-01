@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/fsaint/justshare/internal/api"
@@ -37,6 +38,7 @@ type server struct {
 	reqLim      *ipLimiter // nil when limiting is disabled
 	authLim     *ipLimiter
 	writeLim    *ipLimiter // edits and comments from share links
+	saveMu      sync.Mutex // one save from a link at a time: a losing save must not leave a blob behind
 }
 
 // New builds the jsd handler. Requests whose Host matches ContentBase get the content handler.

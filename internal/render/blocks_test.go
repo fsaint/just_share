@@ -35,7 +35,7 @@ func TestBlocksRenderLikeWhole(t *testing.T) {
 	for _, b := range bs {
 		sb.WriteString(string(b.HTML))
 	}
-	if sb.String() != string(whole) {
+	if sb.String() != string(blockHTML([]byte(whole))) {
 		t.Fatalf("blocks render differently from the whole document\nblocks: %s\nwhole:  %s", sb.String(), whole)
 	}
 	for _, want := range []string{`href="https://example.com"`, "The note.", "chroma", "<table>", "<blockquote>"} {
@@ -129,5 +129,44 @@ func TestDiffFootnotesDoNotMove(t *testing.T) {
 	bs, _ := Blocks([]byte(new))
 	if last := bs[len(bs)-1]; last.Source != "" || !strings.Contains(string(last.HTML), "The note.") {
 		t.Fatalf("footnotes should be a last block without source: %+v", last)
+	}
+}
+
+func TestBlocksAreWellFormed(t *testing.T) {
+	src := "Before.\n\n</div></div></div>\n<details><summary>x</summary>\n\nAfter.\n"
+	bs, err := Blocks([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range bs {
+		h := string(b.HTML)
+		if strings.Count(h, "<div") != strings.Count(h, "</div>") || strings.Count(h, "<details") != strings.Count(h, "</details>") {
+			t.Fatalf("block is not balanced: %q", h)
+		}
+	}
+}
+
+func TestDiffCostIsBounded(t *testing.T) {
+	// Every block pairs with its counterpart and differs at both ends: without a budget each
+	// pair would get a table of its own.
+	block := func(tag string) string { return tag + strings.Repeat(" a", 1000) + " " + tag + "\n\n" }
+	var old, new strings.Builder
+	for i := 0; i < 500; i++ {
+		old.WriteString(block("x"))
+		new.WriteString(block("y"))
+	}
+	budget := maxDiffCells
+	spent := 0
+	for i := 0; i < 500; i++ {
+		before := budget
+		wordDiff(Key(block("x")), Key(block("y")), &budget)
+		spent += before - budget
+	}
+	if spent > maxDiffCells {
+		t.Fatalf("spent %d cells, budget %d", spent, maxDiffCells)
+	}
+	d, err := Diff([]byte(old.String()), []byte(new.String()))
+	if err != nil || len(d) < 500 {
+		t.Fatalf("%d blocks, %v", len(d), err)
 	}
 }

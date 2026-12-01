@@ -1,6 +1,6 @@
 # Collaborative Markdown shares: design
 
-Date: 2026-11-30. Status: awaiting approval.
+Date: 2026-11-30. Status: approved and built (see "As built" at the end).
 
 ## Intent
 
@@ -208,3 +208,25 @@ nothing is converted, so what comes back out is a normal `.md` file.
 
 `README.md` (new flag and commands), `docs/SPEC.md` (comments are public on collab shares;
 schema), `docs/PLAN.md` (this lands ahead of M4/M5).
+
+## As built
+
+Differences from the text above, decided during the build and its review:
+
+- **Publishing over recipient edits** is built as proposed: refused unless `--force`. The check
+  is repeated at finalize, so an edit that lands between the two steps of an upload is not buried.
+- **Comment anchors.** A comment's `quote` must be a paragraph of the current version (409
+  otherwise). The server keeps a hash of it (`anchor`) and a 90-character excerpt (`quote`),
+  not the full text, so comments cannot be used to store copies of the document.
+- **Comments sit in a side column** in document order, each with its excerpt and a link to its
+  paragraph, which carries a count badge. They are not aligned vertically with the paragraph.
+- **The name "owner" is reserved**: it is how versions published with the token are labelled.
+- **Footnotes** are a block of their own at the end and cannot be commented on.
+- **Raw HTML.** Each paragraph is rendered inside its own wrapper and made well formed, so
+  raw HTML that opens on one paragraph and closes on a later one (`<details>`, a blank line,
+  Markdown, `</details>`) does not wrap what is between them as it does on a normal share.
+- **Diff cost is bounded.** A comparison that would be too expensive shows the affected blocks
+  as removed and added instead of marking the words.
+- **Restore** points the new version at the stored content of the old one; nothing is copied.
+- **Purge** deletes a share's comments along with its content.
+- Times on the page are in UTC.

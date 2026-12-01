@@ -8,6 +8,8 @@ import (
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // Block is one top-level piece of a Markdown document: a paragraph, a heading, a list, a code
@@ -62,7 +64,7 @@ func Blocks(src []byte) ([]Block, error) {
 		if len(src) == 0 {
 			return nil, nil
 		}
-		return []Block{{Source: string(src), HTML: template.HTML(policy.SanitizeBytes(notes.Bytes()))}}, nil
+		return []Block{{Source: string(src), HTML: blockHTML(notes.Bytes())}}, nil
 	}
 	out := make([]Block, len(parts), len(parts)+1)
 	for i, p := range parts {
@@ -70,13 +72,32 @@ func Blocks(src []byte) ([]Block, error) {
 		if i+1 < len(parts) {
 			end = parts[i+1].start
 		}
-		out[i] = Block{Source: string(src[p.start:end]), HTML: template.HTML(policy.SanitizeBytes(p.html.Bytes()))}
+		out[i] = Block{Source: string(src[p.start:end]), HTML: blockHTML(p.html.Bytes())}
 	}
 	if notes.Len() > 0 {
 		// A last block with no source of its own, so the Sources still add up to the document.
-		out = append(out, Block{HTML: template.HTML(policy.SanitizeBytes(notes.Bytes()))})
+		out = append(out, Block{HTML: blockHTML(notes.Bytes())})
 	}
 	return out, nil
+}
+
+// blockHTML sanitizes one block's HTML and makes it well formed. Raw HTML in a document can
+// leave a block with tags that open or close nothing ("</div>", a lone "<details>"); each block
+// is placed in a wrapper of its own, so it must not be able to close that wrapper or swallow
+// what follows it.
+func blockHTML(raw []byte) template.HTML {
+	clean := policy.SanitizeBytes(raw)
+	nodes, err := html.ParseFragment(bytes.NewReader(clean), &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div})
+	if err != nil {
+		return template.HTML(template.HTMLEscapeString(string(clean)))
+	}
+	var buf bytes.Buffer
+	for _, n := range nodes {
+		if err := html.Render(&buf, n); err != nil {
+			return template.HTML(template.HTMLEscapeString(string(clean)))
+		}
+	}
+	return template.HTML(buf.Bytes())
 }
 
 // nodeStart returns the offset of the line on which n begins, or -1 when it has no position.

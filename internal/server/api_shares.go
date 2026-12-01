@@ -162,7 +162,11 @@ func (s *server) newVersion(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	var base *int
 	if sh.CollabFloor != nil {
+		if !req.Force {
+			base = &sh.CurrentVersion // finalize refuses if an edit from the link lands in between
+		}
 		if len(files) != 1 {
 			writeErr(w, 400, "a collaborative share holds exactly one Markdown file")
 			return
@@ -174,10 +178,13 @@ func (s *server) newVersion(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(vs) > 0 && vs[len(vs)-1].Origin == "link" && !req.Force {
-			writeErr(w, 409, "this share has edits made from its link that your file does not include. Take them first with `js read "+
-				sh.Slug+" --text > FILE`, or publish anyway with --force")
+			writeErr(w, 409, linkEditsHint(sh.Slug))
 			return
 		}
+	}
+	if err := s.st.SetPendingBase(r.Context(), sh.ID, base); err != nil {
+		writeErr(w, 500, err.Error())
+		return
 	}
 	if err := s.st.SetPending(r.Context(), sh.ID, files); err != nil {
 		writeErr(w, 500, err.Error())
@@ -206,7 +213,10 @@ func (s *server) finalize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := s.st.AddVersion(r.Context(), sh.ID, files); err != nil {
+	if _, err := s.st.AddVersion(r.Context(), sh.ID, files); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, linkEditsHint(sh.Slug))
+		return
+	} else if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}

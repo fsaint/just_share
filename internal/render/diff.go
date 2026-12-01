@@ -15,8 +15,13 @@ type DiffBlock struct {
 	HTML template.HTML
 }
 
-// maxLCSCells bounds the memory of one comparison; past it the inputs are treated as unrelated.
-const maxLCSCells = 4 << 20
+// A comparison is a table of len(a) x len(b) cells. maxLCSCells bounds one table and
+// maxDiffCells all the tables of one Diff, so a document built to be expensive to compare costs
+// a bounded amount; past either limit the inputs are treated as unrelated (removed and added).
+const (
+	maxLCSCells  = 2 << 20
+	maxDiffCells = 6 << 20
+)
 
 // editSimilarity is the share of words two blocks must have in common to be shown as one
 // edited block instead of a removal and an addition.
@@ -40,11 +45,12 @@ func Diff(old, new []byte) ([]DiffBlock, error) {
 		return out
 	}
 	ok, nk := keys(ob), keys(nb)
+	budget := maxDiffCells
 	var out []DiffBlock
 	i, j := 0, 0
 	flush := func(oi, nj int) { // blocks ob[i:oi] were removed and nb[j:nj] added
 		for i < oi && j < nj {
-			if h, yes := wordDiff(ok[i], nk[j]); yes {
+			if h, yes := wordDiff(ok[i], nk[j], &budget); yes {
 				out = append(out, DiffBlock{Op: "edit", HTML: h})
 				i, j = i+1, j+1
 				continue
@@ -58,7 +64,8 @@ func Diff(old, new []byte) ([]DiffBlock, error) {
 			out = append(out, DiffBlock{Op: "add", HTML: nb[j].HTML})
 		}
 	}
-	for _, m := range lcs(ok, nk) {
+	matched, _ := lcs(ok, nk, &budget)
+	for _, m := range matched {
 		flush(m[0], m[1])
 		out = append(out, DiffBlock{Op: "same", HTML: nb[j].HTML})
 		i, j = i+1, j+1
@@ -80,8 +87,8 @@ func Changed(d []DiffBlock) bool {
 var tokenRe = regexp.MustCompile(`\s+|[^\s]+`)
 
 // wordDiff marks up the change from a to b word by word. It reports false when the two have
-// too little in common to read as an edit of the same block.
-func wordDiff(a, b string) (template.HTML, bool) {
+// too little in common to read as an edit of the same block, or when the budget is spent.
+func wordDiff(a, b string, budget *int) (template.HTML, bool) {
 	at, bt := tokenRe.FindAllString(a, -1), tokenRe.FindAllString(b, -1)
 	words := func(ts []string) int {
 		n := 0
@@ -92,7 +99,10 @@ func wordDiff(a, b string) (template.HTML, bool) {
 		}
 		return n
 	}
-	match := lcs(at, bt)
+	match, full := lcs(at, bt, budget)
+	if !full {
+		return "", false
+	}
 	common := 0
 	for _, m := range match {
 		if strings.TrimSpace(at[m[0]]) != "" {
@@ -120,8 +130,10 @@ func wordDiff(a, b string) (template.HTML, bool) {
 	return template.HTML(`<pre class="srcdiff">` + sb.String() + `</pre>`), true
 }
 
-// lcs returns the index pairs of a longest common subsequence of a and b, in order.
-func lcs(a, b []string) [][2]int {
+// lcs returns the index pairs of a longest common subsequence of a and b, in order, charging its
+// table to budget. When the table would be too large it matches only the common start and end
+// and reports false.
+func lcs(a, b []string, budget *int) ([][2]int, bool) {
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++
@@ -135,7 +147,11 @@ func lcs(a, b []string) [][2]int {
 		out = append(out, [2]int{k, k})
 	}
 	am, bm := a[pre:len(a)-suf], b[pre:len(b)-suf]
-	if n, m := len(am), len(bm); n > 0 && m > 0 && n*m <= maxLCSCells {
+	full := true
+	if n, m := len(am), len(bm); n > 0 && m > 0 && (n*m > maxLCSCells || n*m > *budget) {
+		full = false
+	} else if n > 0 && m > 0 {
+		*budget -= n * m
 		w := m + 1
 		t := make([]int32, (n+1)*w)
 		for x := n - 1; x >= 0; x-- {
@@ -165,5 +181,5 @@ func lcs(a, b []string) [][2]int {
 	for k := suf; k > 0; k-- {
 		out = append(out, [2]int{len(a) - k, len(b) - k})
 	}
-	return out
+	return out, full
 }

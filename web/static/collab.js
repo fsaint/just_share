@@ -2,10 +2,13 @@
 // only posts JSON and reloads the page.
 (function () {
   'use strict';
-  var root = document.getElementById('collab');
+  // Controls are found by data-c, never by id or class: the document's own HTML may carry ids
+  // and classes (a heading "# author" gets id="author"), but the sanitizer drops data attributes.
+  var $ = function (name) { return document.querySelector('[data-c="' + name + '"]'); };
+  var all = function (name) { return document.querySelectorAll('[data-c="' + name + '"]'); };
+  var root = $('collab');
   if (!root) return;
   var slug = root.dataset.slug, version = Number(root.dataset.version);
-  var $ = function (id) { return document.getElementById(id); };
   var author = $('author'), cmsg = $('c-msg'), emsg = $('edit-msg');
 
   document.querySelectorAll('[data-js]').forEach(function (el) { el.hidden = false; });
@@ -50,13 +53,13 @@
   }
 
   // Editing
-  var editBtn = $('edit-btn'), editor = $('editor'), doc = $('doc'), src = $('src');
+  var editBtn = $('edit'), editor = $('editor'), doc = $('doc'), src = $('src');
   if (editBtn) {
     editBtn.hidden = false;
     editBtn.addEventListener('click', function () {
       editor.hidden = false; doc.hidden = true; editBtn.hidden = true; src.focus();
     });
-    $('cancel-btn').addEventListener('click', function () {
+    $('cancel').addEventListener('click', function () {
       src.value = src.defaultValue; emsg.textContent = '';
       editor.hidden = true; doc.hidden = false; editBtn.hidden = false;
     });
@@ -91,7 +94,7 @@
     clear.hidden = !q;
   }
   clear.addEventListener('click', function () { target(''); });
-  document.querySelectorAll('.addc').forEach(function (b) {
+  all('addc').forEach(function (b) {
     b.addEventListener('click', function () {
       target(b.parentElement.dataset.quote || '');
       form.scrollIntoView({ block: 'center' });
@@ -106,20 +109,20 @@
   });
 
   // Replies, resolve, reopen
-  document.querySelectorAll('.thread').forEach(function (t) {
-    var id = Number(t.dataset.id), hash = function () { return '#t' + id; };
-    var reply = t.querySelector('.reply-form');
+  document.querySelectorAll('[data-thread]').forEach(function (t) {
+    var id = Number(t.dataset.thread), hash = function () { return '#t' + id; };
+    var reply = t.querySelector('[data-c="reply"]');
     if (reply) reply.addEventListener('submit', function (e) {
       e.preventDefault();
       var n = name(cmsg), body = reply.elements.body.value.trim();
       if (n && body) send('/comments', { author: n, body: body, parent_id: id }, cmsg, hash);
     });
-    var res = t.querySelector('.act-resolve');
+    var res = t.querySelector('[data-c="resolve"]');
     if (res) res.addEventListener('click', function () {
       var n = name(cmsg);
       if (n) send('/comments/' + id + '/resolve', { author: n }, cmsg);
     });
-    var re = t.querySelector('.act-reopen');
+    var re = t.querySelector('[data-c="reopen"]');
     if (re) re.addEventListener('click', function () {
       var n = name(cmsg);
       if (n) send('/comments/' + id + '/reopen', { author: n }, cmsg, hash);
@@ -127,7 +130,7 @@
   });
 
   // Restore an earlier version (saved as a new one)
-  document.querySelectorAll('.act-restore').forEach(function (b) {
+  all('restore').forEach(function (b) {
     b.addEventListener('click', function () {
       var n = name(cmsg);
       if (!n) return;

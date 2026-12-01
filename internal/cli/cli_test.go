@@ -318,6 +318,12 @@ func TestCLICollabFlow(t *testing.T) {
 	if out, _, _ := run(t, "", "info", slug); strings.Contains(out, "Collab:") {
 		t.Fatalf("info after off: %q", out)
 	}
+	if _, _, err := run(t, "", p, "--update", slug, "--collab", "--no-copy"); err == nil || !strings.Contains(err.Error(), "js collab") {
+		t.Fatalf("--update with --collab: %v", err)
+	}
+	if _, _, err := run(t, "", p, "--force", "--no-copy"); err == nil || !strings.Contains(err.Error(), "--update") {
+		t.Fatalf("--force alone: %v", err)
+	}
 	if _, _, err := run(t, "", "collab", slug, "maybe"); err == nil {
 		t.Fatal("collab maybe accepted")
 	}

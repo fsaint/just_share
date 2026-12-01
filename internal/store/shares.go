@@ -167,7 +167,8 @@ func (s *Store) Pending(ctx context.Context, shareID int64) ([]File, error) {
 }
 
 // AddVersion records a new version published by the owner: bumps blob refcounts, clears pending
-// and resets the Changes baseline to this version.
+// and resets the Changes baseline to this version. It returns ErrConflict when a pending base was
+// recorded (SetPendingBase) and the share has moved past it.
 func (s *Store) AddVersion(ctx context.Context, shareID int64, files []File) (int, error) {
 	return s.addVersion(ctx, shareID, -1, files, "", "owner")
 }
@@ -186,8 +187,8 @@ func (s *Store) addVersion(ctx context.Context, shareID int64, base int, files [
 	defer tx.Rollback()
 	now := ms(time.Now())
 	var v int
-	q := `UPDATE shares SET current_version = current_version + 1, updated_at = ?, pending_files = NULL, baseline_version = NULL
-		WHERE id = ? AND deleted_at IS NULL RETURNING current_version`
+	q := `UPDATE shares SET current_version = current_version + 1, updated_at = ?, pending_files = NULL, pending_base = NULL, baseline_version = NULL
+		WHERE id = ? AND deleted_at IS NULL AND (pending_base IS NULL OR pending_base = current_version) RETURNING current_version`
 	args := []any{now, shareID}
 	if origin == "link" {
 		q = `UPDATE shares SET current_version = current_version + 1, updated_at = ?
@@ -196,8 +197,9 @@ func (s *Store) addVersion(ctx context.Context, shareID int64, base int, files [
 	}
 	if err := tx.QueryRowContext(ctx, q, args...).Scan(&v); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			if origin == "link" {
-				return 0, ErrConflict
+			var n int
+			if origin == "link" || tx.QueryRowContext(ctx, `SELECT 1 FROM shares WHERE id = ? AND deleted_at IS NULL`, shareID).Scan(&n) == nil {
+				return 0, ErrConflict // the share moved on since base (or since the owner's upload was checked)
 			}
 			return 0, ErrNotFound
 		}
@@ -413,6 +415,11 @@ func (s *Store) PurgeCandidates(ctx context.Context, before time.Time) ([]string
 			SELECT count(*) FROM files f JOIN share_versions v ON v.id = f.share_version_id WHERE v.share_id = ? AND f.sha256 = blobs.sha256)
 			WHERE sha256 IN (SELECT f.sha256 FROM files f JOIN share_versions v ON v.id = f.share_version_id WHERE v.share_id = ?)`, id, id); err != nil {
 			return nil, err
+		}
+		for _, q := range []string{`DELETE FROM comments WHERE share_id = ? AND parent_id IS NOT NULL`, `DELETE FROM comments WHERE share_id = ?`} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE shares SET purged_at = ? WHERE id = ?`, now, id); err != nil {
 			return nil, err

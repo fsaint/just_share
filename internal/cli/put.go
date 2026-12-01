@@ -92,6 +92,12 @@ func (a *app) put(cmd *cobra.Command, args []string, o *putOpts) error {
 	if len(args) > 1 {
 		return errors.New("one file at a time (folder shares arrive in v1)")
 	}
+	switch {
+	case o.collab && o.update != "":
+		return errors.New("--collab applies when a share is created; for an existing one use `js collab SLUG on`")
+	case o.force && o.update == "":
+		return errors.New("--force only applies with --update")
+	}
 	ndjson := o.progress == "ndjson"
 	if o.progress != "" && !ndjson {
 		return fmt.Errorf("unknown --progress %q (supported: ndjson)", o.progress)

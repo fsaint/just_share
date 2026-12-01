@@ -16,13 +16,16 @@ type Version struct {
 }
 
 // Comment is a comment on a collab share. ParentID is set on replies; only roots carry resolution.
-// Quote is the source text of the block the thread is attached to ("" for the whole document).
+// Anchor identifies the block the thread is attached to (a hash of its source; "" for the whole
+// document) and Quote is a short excerpt of that block for display.
+
 type Comment struct {
 	ID         int64
 	ParentID   *int64
 	Version    int
 	Author     string
 	Body       string
+	Anchor     string
 	Quote      string
 	CreatedAt  time.Time
 	ResolvedAt *time.Time
@@ -68,13 +71,13 @@ func (s *Store) SetBaseline(ctx context.Context, shareID int64, v *int) error {
 	return s.execOne(ctx, `UPDATE shares SET baseline_version = ? WHERE id = ? AND deleted_at IS NULL`, arg, shareID)
 }
 
-const commentCols = `id, parent_id, version, author, body, quote, created_at, resolved_at, resolved_by`
+const commentCols = `id, parent_id, version, author, body, anchor, quote, created_at, resolved_at, resolved_by`
 
 func scanComment(r scanner) (Comment, error) {
 	var c Comment
 	var parent, resolved sql.NullInt64
 	var created int64
-	err := r.Scan(&c.ID, &parent, &c.Version, &c.Author, &c.Body, &c.Quote, &created, &resolved, &c.ResolvedBy)
+	err := r.Scan(&c.ID, &parent, &c.Version, &c.Author, &c.Body, &c.Anchor, &c.Quote, &created, &resolved, &c.ResolvedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -89,21 +92,20 @@ func scanComment(r scanner) (Comment, error) {
 }
 
 // AddComment stores a comment. A reply's parent must be a root comment of the same share
-// (ErrNotFound otherwise); a reply takes its parent's quote.
+// (ErrNotFound otherwise); a reply takes its parent's anchor and quote.
 func (s *Store) AddComment(ctx context.Context, shareID int64, c Comment) (Comment, error) {
 	var parent any
 	if c.ParentID != nil {
-		var quote string
-		err := s.db.QueryRowContext(ctx, `SELECT quote FROM comments WHERE id = ? AND share_id = ? AND parent_id IS NULL`, *c.ParentID, shareID).Scan(&quote)
+		err := s.db.QueryRowContext(ctx, `SELECT anchor, quote FROM comments WHERE id = ? AND share_id = ? AND parent_id IS NULL`, *c.ParentID, shareID).Scan(&c.Anchor, &c.Quote)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Comment{}, ErrNotFound
 		} else if err != nil {
 			return Comment{}, err
 		}
-		parent, c.Quote = *c.ParentID, quote
+		parent = *c.ParentID
 	}
-	return scanComment(s.db.QueryRowContext(ctx, `INSERT INTO comments(share_id, parent_id, version, author, body, quote, created_at)
-		VALUES (?,?,?,?,?,?,?) RETURNING `+commentCols, shareID, parent, c.Version, c.Author, c.Body, c.Quote, ms(c.CreatedAt)))
+	return scanComment(s.db.QueryRowContext(ctx, `INSERT INTO comments(share_id, parent_id, version, author, body, anchor, quote, created_at)
+		VALUES (?,?,?,?,?,?,?,?) RETURNING `+commentCols, shareID, parent, c.Version, c.Author, c.Body, c.Anchor, c.Quote, ms(c.CreatedAt)))
 }
 
 // Comments lists a share's comments, oldest first.
@@ -156,4 +158,14 @@ func (s *Store) DeleteComment(ctx context.Context, shareID, id int64) error {
 		return ErrNotFound
 	}
 	return tx.Commit()
+}
+
+// SetPendingBase records the version an owner's pending upload was checked against, so that
+// finalize can refuse it if an edit from the link landed in between. nil means no check.
+func (s *Store) SetPendingBase(ctx context.Context, shareID int64, base *int) error {
+	var arg any
+	if base != nil {
+		arg = *base
+	}
+	return s.execOne(ctx, `UPDATE shares SET pending_base = ? WHERE id = ? AND deleted_at IS NULL`, arg, shareID)
 }

@@ -1,33 +1,33 @@
 {{define "head"}}{{if .Collab.Writable}}<script src="/static/collab.js" defer></script>{{end}}{{end}}
 {{define "bar"}}{{with .Collab}}<nav class="views"><a class="btn{{if eq .View "final"}} on{{end}}" href="{{.FinalURL}}">Final</a><a class="btn{{if eq .View "changes"}} on{{end}}" href="{{.ChangesURL}}">Changes</a></nav>
 <span class="meta">v{{.Version}} · {{.LastAuthor}} · {{.LastWhen}}</span>
-{{if .Writable}}<button type="button" class="btn" id="edit-btn" hidden>Edit</button>{{end}}{{end}}{{end}}
-{{define "thread"}}<div class="thread" id="t{{.ID}}" data-id="{{.ID}}">
+{{if .Writable}}<button type="button" class="btn" id="edit-btn" data-c="edit" hidden>Edit</button>{{end}}{{end}}{{end}}
+{{define "thread"}}<div class="thread" id="t{{.ID}}" data-thread="{{.ID}}">
 {{if .Where}}<div class="where">{{.Where}}{{if .Snippet}}: “{{.Snippet}}”{{end}}</div>{{else}}<a class="where" href="#b{{.Block}}">“{{.Snippet}}”</a>{{end}}
 <div class="comment"><b>{{.Root.Author}}</b> <span class="meta">{{.Root.When}}</span><p>{{.Root.Body}}</p></div>
 {{range .Replies}}<div class="comment reply"><b>{{.Author}}</b> <span class="meta">{{.When}}</span><p>{{.Body}}</p></div>{{end}}
 {{if .ResolvedBy}}<div class="meta">Resolved by {{.ResolvedBy}}</div>{{end}}
-<div class="actions" data-js hidden>{{if .ResolvedBy}}<button type="button" class="btn act-reopen">Reopen</button>{{else}}<form class="reply-form"><textarea name="body" rows="2" placeholder="Reply…" maxlength="10000"></textarea><div><button class="btn">Reply</button> <button type="button" class="btn act-resolve">Resolve</button></div></form>{{end}}</div>
+<div class="actions" data-js hidden>{{if .ResolvedBy}}<button type="button" class="btn" data-c="reopen">Reopen</button>{{else}}<form class="reply-form" data-c="reply"><textarea name="body" rows="2" placeholder="Reply…" maxlength="10000"></textarea><div><button class="btn">Reply</button> <button type="button" class="btn" data-c="resolve">Resolve</button></div></form>{{end}}</div>
 </div>{{end}}
-{{define "content"}}{{with .Collab}}<div class="collab" id="collab" data-slug="{{.Slug}}" data-version="{{.Version}}" data-final="{{.FinalURL}}">
+{{define "content"}}{{with .Collab}}<div class="collab" id="collab" data-c="collab" data-slug="{{.Slug}}" data-version="{{.Version}}" data-final="{{.FinalURL}}">
 <div class="doc">
-{{if eq .View "final"}}<article class="prose" id="doc">{{range .Blocks}}<div class="blk" id="b{{.Index}}" data-quote="{{.Quote}}">{{.HTML}}{{if .Threads}}<a class="badge" href="#t{{.Thread}}" title="Comments on this paragraph">💬 {{.Threads}}</a>{{end}}{{if and $.Collab.Writable .Quote}}<button type="button" class="addc" data-js hidden title="Comment on this paragraph" aria-label="Comment on this paragraph">+</button>{{end}}</div>{{end}}</article>
-{{else}}<article class="prose" id="doc"><p class="meta">Changes from v{{.From}} to v{{.To}}. Removed text is red, added text is green.</p>
+{{if eq .View "final"}}<article class="prose" id="doc" data-c="doc">{{range .Blocks}}<div class="blk" id="b{{.Index}}" data-quote="{{.Quote}}">{{.HTML}}{{if .Threads}}<a class="badge" href="#t{{.Thread}}" title="Comments on this paragraph">💬 {{.Threads}}</a>{{end}}{{if and $.Collab.Writable .Quote}}<button type="button" class="addc" data-c="addc" data-js hidden title="Comment on this paragraph" aria-label="Comment on this paragraph">+</button>{{end}}</div>{{end}}</article>
+{{else}}<article class="prose" id="doc" data-c="doc"><p class="meta">Changes from v{{.From}} to v{{.To}}. Removed text is red, added text is green.</p>
 {{if .NoChanges}}<p class="nochanges">No changes between these versions.</p>{{end}}
 {{range .Diff}}<div class="d-{{.Op}}">{{.HTML}}</div>{{end}}</article>{{end}}
-{{if .Writable}}<form id="editor" hidden>
-<textarea id="src" spellcheck="true" aria-label="Markdown source">{{.Source}}</textarea>
-<div class="row"><button class="btn primary">Save</button> <button type="button" class="btn" id="cancel-btn">Cancel</button> <span class="meta">Markdown. Saving adds a new version; nothing is lost.</span></div>
-<p class="msg" id="edit-msg" role="alert"></p>
+{{if .Writable}}<form id="editor" data-c="editor" hidden>
+<textarea id="src" data-c="src" spellcheck="true" aria-label="Markdown source">{{.Source}}</textarea>
+<div class="row"><button class="btn primary">Save</button> <button type="button" class="btn" id="cancel-btn" data-c="cancel">Cancel</button> <span class="meta">Markdown. Saving adds a new version; nothing is lost.</span></div>
+<p class="msg" id="edit-msg" data-c="edit-msg" role="alert"></p>
 </form>{{end}}
 <section class="history"><h2>History</h2><ul>{{range .Versions}}<li{{if .Shown}} class="shown"{{end}}><b>v{{.N}}</b> {{.Who}} <span class="meta">{{.When}}</span>{{if .Current}} <span class="tag">current</span>{{end}}{{if .Baseline}} <span class="tag">compared from</span>{{end}}
-{{if .ShowDiff}}<a href="{{.DiffURL}}">changes</a>{{end}} <a href="{{.RawURL}}">download .md</a>{{if and $.Collab.Writable (not .Current)}} <button type="button" class="btn act-restore" data-js hidden data-version="{{.N}}">Restore</button>{{end}}</li>{{end}}</ul></section>
+{{if .ShowDiff}}<a href="{{.DiffURL}}">changes</a>{{end}} <a href="{{.RawURL}}">download .md</a>{{if and $.Collab.Writable (not .Current)}} <button type="button" class="btn" data-c="restore" data-js hidden data-version="{{.N}}">Restore</button>{{end}}</li>{{end}}</ul></section>
 </div>
 <aside class="comments" id="comments">
 <h2>Comments <span class="meta">({{len .Open}} open)</span></h2>
-{{if .Writable}}<label class="name" data-js hidden>Your name <input id="author" maxlength="60" autocomplete="name"></label>
-<p class="msg" id="c-msg" role="alert"></p>
-<form id="new-comment" data-js hidden><div class="where" id="new-where">On the whole document</div><textarea name="body" rows="3" placeholder="Add a comment…" maxlength="10000"></textarea><div><button class="btn">Comment</button> <button type="button" class="btn" id="new-clear" hidden>Whole document instead</button></div></form>
+{{if .Writable}}<label class="name" data-js hidden>Your name <input id="author" data-c="author" maxlength="60" autocomplete="name"></label>
+<p class="msg" id="c-msg" data-c="c-msg" role="alert"></p>
+<form id="new-comment" data-c="new-comment" data-js hidden><div class="where" id="new-where" data-c="new-where">On the whole document</div><textarea name="body" rows="3" placeholder="Add a comment…" maxlength="10000"></textarea><div><button class="btn">Comment</button> <button type="button" class="btn" id="new-clear" data-c="new-clear" hidden>Whole document instead</button></div></form>
 <noscript><p class="meta">Turn on JavaScript to edit and comment.</p></noscript>{{end}}
 {{range .Open}}{{template "thread" .}}{{end}}
 {{if .Resolved}}<details><summary>Resolved ({{len .Resolved}})</summary>{{range .Resolved}}{{template "thread" .}}{{end}}</details>{{end}}

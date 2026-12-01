@@ -28,7 +28,6 @@ const (
 	maxCollabDoc       = 1 << 20 // bytes of Markdown per save
 	maxCommentRunes    = 10000
 	maxAuthorRunes     = 60
-	maxQuoteBytes      = 100 << 10
 	maxCollabVersions  = 1000
 	maxCollabComments  = 2000
 	collabWritesPerMin = 30 // per client IP
@@ -107,10 +106,12 @@ func decodeLimited(w http.ResponseWriter, r *http.Request, v any, limit int64) b
 	return err == nil
 }
 
-// cleanAuthor trims a display name; ok is false when it is empty, too long or has control characters.
+// cleanAuthor trims a display name; ok is false when it is empty, too long, reserved or has
+// control characters.
 func cleanAuthor(name string) (string, bool) {
 	name = strings.TrimSpace(name)
-	if n := utf8.RuneCountInString(name); n < 1 || n > maxAuthorRunes || !utf8.ValidString(name) {
+	// "owner" is how versions published with the token are labelled.
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxAuthorRunes || !utf8.ValidString(name) || strings.EqualFold(name, "owner") {
 		return "", false
 	}
 	for _, c := range name {
@@ -121,7 +122,16 @@ func cleanAuthor(name string) (string, bool) {
 	return name, true
 }
 
-const authorHelp = "a name of 1 to 60 characters is required"
+const authorHelp = "a name of 1 to 60 characters is required (not \"owner\")"
+
+// linkEditsHint is the refusal to publish an owner's file over edits it cannot contain.
+func linkEditsHint(slug string) string {
+	return "this share has edits made from its link that your file does not include. Take them first with `js read " +
+		slug + " --text > FILE`, or publish anyway with --force"
+}
+
+// anchorOf identifies a block by its source: what a comment thread is attached to.
+func anchorOf(key string) string { return shaOf([]byte(key)) }
 
 func (s *server) postEdit(w http.ResponseWriter, r *http.Request) {
 	sh, ok := s.collabShare(w, r, true)
@@ -149,38 +159,52 @@ func (s *server) postEdit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "the document is empty or not valid text")
 		return
 	}
-	s.saveLinkVersion(w, r, sh, req.BaseVersion, author, []byte(req.Body))
-}
-
-// saveLinkVersion stores body as a new version saved from the link. Unchanged text is a no-op.
-func (s *server) saveLinkVersion(w http.ResponseWriter, r *http.Request, sh store.Share, base int, author string, body []byte) {
-	if base != sh.CurrentVersion {
-		writeJSON(w, 409, map[string]any{"error": "someone else saved a newer version", "current_version": sh.CurrentVersion})
-		return
-	}
 	files, err := s.st.Files(r.Context(), sh.ID, sh.CurrentVersion)
 	if err != nil || len(files) != 1 {
 		writeErr(w, 500, "share has no single file")
 		return
 	}
-	if files[0].SHA256 == shaOf(body) {
-		writeJSON(w, 200, map[string]int{"version": sh.CurrentVersion})
+	body := []byte(req.Body)
+	s.saveLinkVersion(w, r, sh, req.BaseVersion, author, files[0].SHA256, func() (store.File, error) {
+		sum, size, err := s.bl.Put(bytes.NewReader(body))
+		return store.File{Path: files[0].Path, MIME: files[0].MIME, SHA256: sum, Size: size}, err
+	}, shaOf(body))
+}
+
+// saveLinkVersion adds a version saved from the link, whose content hashes to sum and is
+// produced by file (which may store a blob). Unchanged content is a no-op. Saves are serialized
+// so that one losing the race for base is turned away before it stores anything.
+func (s *server) saveLinkVersion(w http.ResponseWriter, r *http.Request, sh store.Share, base int, author, currentSum string,
+	file func() (store.File, error), sum string) {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	conflict := func(cur int) {
+		writeJSON(w, 409, map[string]any{"error": "someone else saved a newer version", "current_version": cur})
+	}
+	cur, err := s.st.ShareBySlug(r.Context(), sh.Slug)
+	if err != nil {
+		writeErr(w, 404, "not found")
 		return
 	}
-	if sh.CurrentVersion >= maxCollabVersions {
+	switch {
+	case base != cur.CurrentVersion || cur.CurrentVersion != sh.CurrentVersion:
+		conflict(cur.CurrentVersion)
+		return
+	case sum == currentSum:
+		writeJSON(w, 200, map[string]int{"version": cur.CurrentVersion})
+		return
+	case cur.CurrentVersion >= maxCollabVersions:
 		writeErr(w, 409, "this share has reached its limit of saved versions")
 		return
 	}
-	sum, size, err := s.bl.Put(bytes.NewReader(body))
+	f, err := file()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	f := store.File{Path: files[0].Path, MIME: files[0].MIME, SHA256: sum, Size: size}
 	v, err := s.st.AddLinkVersion(r.Context(), sh.ID, base, []store.File{f}, author)
 	if errors.Is(err, store.ErrConflict) {
-		cur, _ := s.st.ShareBySlug(r.Context(), sh.Slug)
-		writeJSON(w, 409, map[string]any{"error": "someone else saved a newer version", "current_version": cur.CurrentVersion})
+		conflict(cur.CurrentVersion + 1)
 		return
 	} else if err != nil {
 		writeErr(w, 500, err.Error())
@@ -206,25 +230,18 @@ func (s *server) postRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, authorHelp)
 		return
 	}
-	body, ok := s.versionText(w, r, sh, req.Version)
-	if !ok {
+	if req.Version < *sh.CollabFloor || req.Version > sh.CurrentVersion {
+		writeErr(w, 404, "no such version")
 		return
 	}
-	s.saveLinkVersion(w, r, sh, sh.CurrentVersion, author, body)
-}
-
-// versionText reads the Markdown of one version, refusing versions outside the public history.
-func (s *server) versionText(w http.ResponseWriter, r *http.Request, sh store.Share, v int) ([]byte, bool) {
-	if sh.CollabFloor == nil || v < *sh.CollabFloor || v > sh.CurrentVersion {
-		writeErr(w, 404, "no such version")
-		return nil, false
+	old, err := s.st.Files(r.Context(), sh.ID, req.Version)
+	cur, err2 := s.st.Files(r.Context(), sh.ID, sh.CurrentVersion)
+	if err != nil || err2 != nil || len(old) != 1 || len(cur) != 1 {
+		writeErr(w, 500, "share has no single file")
+		return
 	}
-	b, _, err := s.readVersion(r, sh, v)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return nil, false
-	}
-	return b, true
+	// The restored version points at the old version's stored content: nothing is re-read or copied.
+	s.saveLinkVersion(w, r, sh, sh.CurrentVersion, author, cur[0].SHA256, func() (store.File, error) { return old[0], nil }, old[0].SHA256)
 }
 
 func (s *server) readVersion(r *http.Request, sh store.Share, v int) ([]byte, store.File, error) {
@@ -267,7 +284,7 @@ func (s *server) versionRaw(w http.ResponseWriter, r *http.Request) {
 
 func toAPIComment(c store.Comment) api.Comment {
 	return api.Comment{ID: c.ID, ParentID: c.ParentID, Version: c.Version, Author: c.Author, Body: c.Body, Quote: c.Quote,
-		CreatedAt: c.CreatedAt, ResolvedAt: c.ResolvedAt, ResolvedBy: c.ResolvedBy}
+		Anchor: c.Anchor, CreatedAt: c.CreatedAt, ResolvedAt: c.ResolvedAt, ResolvedBy: c.ResolvedBy}
 }
 
 func (s *server) getComments(w http.ResponseWriter, r *http.Request) {
@@ -311,9 +328,30 @@ func (s *server) postComment(w http.ResponseWriter, r *http.Request) {
 	case n < 1 || n > maxCommentRunes || !utf8.ValidString(body):
 		writeErr(w, 400, "a comment of 1 to 10,000 characters is required")
 		return
-	case len(quote) > maxQuoteBytes || !utf8.ValidString(quote):
-		writeErr(w, 400, "the quoted text is too long")
-		return
+	}
+	// A thread attaches to a paragraph of the current text. Only its hash and a short excerpt
+	// are kept, so a comment cannot be used to store a copy of the document.
+	anchor := ""
+	if quote != "" && req.ParentID == nil {
+		cur, _, err := s.readVersion(r, sh, sh.CurrentVersion)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		blocks, err := render.Blocks(cur)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		found := false
+		for _, b := range blocks {
+			found = found || render.Key(b.Source) == quote
+		}
+		if !found {
+			writeErr(w, 409, "that paragraph is not in the current version; reload the page")
+			return
+		}
+		anchor = anchorOf(quote)
 	}
 	if n, err := s.st.CountComments(r.Context(), sh.ID); err != nil {
 		writeErr(w, 500, err.Error())
@@ -323,7 +361,7 @@ func (s *server) postComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.st.AddComment(r.Context(), sh.ID, store.Comment{ParentID: req.ParentID, Version: sh.CurrentVersion,
-		Author: author, Body: body, Quote: quote, CreatedAt: s.cfg.Now()})
+		Author: author, Body: body, Anchor: anchor, Quote: snippet(quote), CreatedAt: s.cfg.Now()})
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 400, "parent_id is not a comment thread of this share")
 		return
@@ -526,8 +564,10 @@ func (s *server) collabPage(w http.ResponseWriter, r *http.Request, sh store.Sha
 		}
 		for i, b := range blocks {
 			k := render.Key(b.Source)
-			if _, seen := blockOf[k]; !seen && k != "" {
-				blockOf[k] = i
+			if a := anchorOf(k); k != "" {
+				if _, seen := blockOf[a]; !seen {
+					blockOf[a] = i
+				}
 			}
 			cv.Blocks = append(cv.Blocks, collabBlock{Index: i, HTML: b.HTML, Quote: k})
 		}
@@ -561,12 +601,12 @@ func (s *server) collabPage(w http.ResponseWriter, r *http.Request, sh store.Sha
 			}
 			continue
 		}
-		t := &collabThread{ID: c.ID, Root: cc, Block: -1, Snippet: snippet(c.Quote), ResolvedBy: c.ResolvedBy}
+		t := &collabThread{ID: c.ID, Root: cc, Block: -1, Snippet: c.Quote, ResolvedBy: c.ResolvedBy}
 		if c.ResolvedAt != nil && t.ResolvedBy == "" {
 			t.ResolvedBy = "someone"
 		}
-		switch i, found := blockOf[c.Quote]; {
-		case c.Quote == "":
+		switch i, found := blockOf[c.Anchor]; {
+		case c.Anchor == "":
 			t.Where = "On the whole document"
 		case found:
 			t.Block = i

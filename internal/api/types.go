@@ -65,7 +65,8 @@ type Comment struct {
 	Version    int        `json:"version"`
 	Author     string     `json:"author"`
 	Body       string     `json:"body"`
-	Quote      string     `json:"quote"`
+	Anchor     string     `json:"anchor,omitempty"` // identifies the paragraph; empty for the whole document
+	Quote      string     `json:"quote"`            // a short excerpt of that paragraph
 	CreatedAt  time.Time  `json:"created_at"`
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 	ResolvedBy string     `json:"resolved_by,omitempty"`
