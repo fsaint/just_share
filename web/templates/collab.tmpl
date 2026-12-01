@@ -1,4 +1,4 @@
-{{define "head"}}{{if .Collab.Writable}}<script src="/static/collab.js" defer></script>{{end}}{{end}}
+{{define "head"}}{{if .Collab.Writable}}<script src="/static/collab.js?v={{.V}}" defer></script>{{end}}{{end}}
 {{define "bar"}}{{with .Collab}}<nav class="views"><a class="btn{{if eq .View "final"}} on{{end}}" href="{{.FinalURL}}">Final</a><a class="btn{{if eq .View "changes"}} on{{end}}" href="{{.ChangesURL}}">Changes</a></nav>
 <span class="meta">v{{.Version}} · {{.LastAuthor}} · {{.LastWhen}}</span>
 {{if .Writable}}<button type="button" class="btn" id="edit-btn" data-c="edit" hidden>Edit</button>{{end}}{{end}}{{end}}

@@ -39,6 +39,7 @@ func (s *server) routePublic(m *http.ServeMux) {
 
 type page struct {
 	Title, Slug, Kind      string
+	V                      string // asset version for cache busting
 	ManifestPath, AssetURL string
 	DownloadURL, FileName  string
 	MIME, Size             string
@@ -70,6 +71,7 @@ func (s *server) renderPage(w http.ResponseWriter, code int, name string, p page
 		h.Set("Link", `</`+p.Slug+`.json>; rel="alternate"; type="application/json"`)
 		p.ManifestPath = "/" + p.Slug + ".json"
 	}
+	p.V = web.AssetV
 	w.WriteHeader(code)
 	if err := web.Templates[name].ExecuteTemplate(w, "layout", p); err != nil {
 		io.WriteString(w, "<!-- template error -->")

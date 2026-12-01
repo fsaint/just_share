@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fsaint/justshare/internal/api"
+	"github.com/fsaint/justshare/web"
 )
 
 const browserUA = "Mozilla/5.0 test"
@@ -103,7 +105,7 @@ func TestCollabEditFlow(t *testing.T) {
 		strings.Contains(csp, "unsafe-inline' 'self'") || !strings.Contains(csp, "form-action 'none'") {
 		t.Fatalf("csp %s", csp)
 	}
-	for _, want := range []string{`src="/static/collab.js"`, `id="editor"`, "planned for March", `data-version="1"`} {
+	for _, want := range []string{`src="/static/collab.js?v=`, `id="editor"`, "planned for March", `data-version="1"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page lacks %q", want)
 		}
@@ -545,4 +547,13 @@ func TestCollabUpdateAllowedAfterPull(t *testing.T) {
 	// A newer edit from the link is not covered by the earlier pull.
 	wantStatus(t, e.edit(slug, 2, "Bob", docV2+"\nBob.\n"), 201)
 	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 409)
+}
+
+// A deploy must not be styled by a cached copy of the previous stylesheet or script.
+func TestAssetURLsCarryVersion(t *testing.T) {
+	rec := httptest.NewRecorder()
+	(&server{}).renderPage(rec, 200, "gone", page{Title: "x"})
+	if !strings.Contains(rec.Body.String(), `/static/viewer.css?v=`+web.AssetV+`"`) || len(web.AssetV) != 12 {
+		t.Fatal(rec.Body.String())
+	}
 }
