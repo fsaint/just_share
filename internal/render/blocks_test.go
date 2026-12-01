@@ -114,3 +114,20 @@ func TestDiffEscapesSource(t *testing.T) {
 		t.Fatalf("unescaped: %s", h)
 	}
 }
+
+func TestDiffFootnotesDoNotMove(t *testing.T) {
+	old := "Text with a note[^1].\n\n[^1]: The note.\n"
+	new := old + "\nA paragraph added after the note.\n"
+	d, _ := Diff([]byte(old), []byte(new))
+	var ops []string
+	for _, b := range d {
+		ops = append(ops, b.Op)
+	}
+	if got := strings.Join(ops, ","); got != "same,add,same" {
+		t.Fatalf("ops %s: %+v", got, d)
+	}
+	bs, _ := Blocks([]byte(new))
+	if last := bs[len(bs)-1]; last.Source != "" || !strings.Contains(string(last.HTML), "The note.") {
+		t.Fatalf("footnotes should be a last block without source: %+v", last)
+	}
+}

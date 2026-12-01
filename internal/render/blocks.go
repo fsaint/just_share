@@ -6,11 +6,13 @@ import (
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
 // Block is one top-level piece of a Markdown document: a paragraph, a heading, a list, a code
-// block. The Sources of a document's blocks concatenate to the document exactly.
+// block. The Sources of a document's blocks concatenate to the document exactly. Footnotes, when
+// there are any, come as a last block with an empty Source.
 type Block struct {
 	Source string
 	HTML   template.HTML
@@ -32,17 +34,23 @@ func Blocks(src []byte) ([]Block, error) {
 		html  bytes.Buffer
 	}
 	var parts []*part
+	var notes bytes.Buffer
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		var buf bytes.Buffer
 		if err := mdEngine.Renderer().Render(&buf, src, n); err != nil {
 			return nil, err
 		}
+		if n.Kind() == east.KindFootnoteList {
+			// Footnotes are gathered from wherever they were defined and rendered at the end:
+			// they have no place of their own in the source.
+			notes.Write(buf.Bytes())
+			continue
+		}
 		start := nodeStart(n, src)
 		if len(parts) == 0 {
 			start = 0 // anything before the first block belongs to it
 		} else if last := parts[len(parts)-1]; start <= last.start {
-			// No usable position (a thematic break, footnotes gathered at the end): keep it with
-			// the block before it.
+			// No usable position (a thematic break): keep it with the block before it.
 			last.html.Write(buf.Bytes())
 			continue
 		}
@@ -54,15 +62,19 @@ func Blocks(src []byte) ([]Block, error) {
 		if len(src) == 0 {
 			return nil, nil
 		}
-		return []Block{{Source: string(src)}}, nil
+		return []Block{{Source: string(src), HTML: template.HTML(policy.SanitizeBytes(notes.Bytes()))}}, nil
 	}
-	out := make([]Block, len(parts))
+	out := make([]Block, len(parts), len(parts)+1)
 	for i, p := range parts {
 		end := len(src)
 		if i+1 < len(parts) {
 			end = parts[i+1].start
 		}
 		out[i] = Block{Source: string(src[p.start:end]), HTML: template.HTML(policy.SanitizeBytes(p.html.Bytes()))}
+	}
+	if notes.Len() > 0 {
+		// A last block with no source of its own, so the Sources still add up to the document.
+		out = append(out, Block{HTML: template.HTML(policy.SanitizeBytes(notes.Bytes()))})
 	}
 	return out, nil
 }

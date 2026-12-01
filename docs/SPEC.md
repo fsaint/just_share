@@ -113,7 +113,7 @@ Agents both **publish** and **consume** shares. The rule: **any share URL resolv
   ],
   "text_url": "https://js.btv.pw/k7Qz2mPa.md",
   "media": {"width": null, "height": null, "duration_s": null, "thumbnail_url": null},
-  "comments_url": "https://js.btv.pw/v1/shares/k7Qz2mPa/comments"
+  "comments_url": "https://js.btv.pw/k7Qz2mPa/comments"
 }
 ```
 - A password-protected share returns `401` with `{"status":"locked","unlock":"POST /<slug>/unlock"}`.
@@ -233,7 +233,8 @@ Agents both **publish** and **consume** shares. The rule: **any share URL resolv
 - `files(id, share_version_id, path, mime, size, sha256, width, height, duration_s)`
 - `blobs(sha256, size, refcount, created_at)`: a blob is deleted when its refcount reaches 0 and the grace period has passed.
 - `views(id, share_id, ts, referrer, is_agent)`
-- `comments(id, share_id, version, author_user_id | author_token_id, author_kind[human|agent], body, anchor_json, resolved_at, created_at)`
+- `comments(id, share_id, parent_id, version, author, body, quote, created_at, resolved_at, resolved_by)`. As built for collaborative Markdown (2026-11-30): authors are typed names, a thread attaches to a paragraph by its source text (`quote`), replies are one level deep. Token authors and `{path, line}` / `{x, y}` / `{t}` anchors are still to come.
+- `shares` also has `collab`, `baseline_version`, `collab_floor`; `share_versions` has `author` and `origin` (`owner` or `link`).
 
 ## 6. API sketch (`https://js.btv.pw/v1`, bearer token)
 - `POST /shares` with `{kind, title, files:[{path,size,mime,sha256}], ttl?, max_views?, password?, slug?}` returns `{share_id, slug, uploads:[{path, tus_url | "exists"}]}`. If the server already has a file's sha256, that file isn't uploaded again.
@@ -242,7 +243,8 @@ Agents both **publish** and **consume** shares. The rule: **any share URL resolv
 - `GET /shares?cursor&q&kind&status` · `GET /shares/:id` · `PATCH /shares/:id` · `POST /shares/:id/expire` · `POST /shares/:id/revive` · `DELETE /shares/:id`
 - `/v1/uploads/*`: tus endpoints
 - `POST /auth/device` · `POST /auth/device/approve` · `GET/POST/DELETE /tokens`
-- `GET/POST /shares/:id/comments` · `PATCH/DELETE /comments/:id`
+- Collaborative Markdown shares (public, no token, main host): `POST /:slug/edits`, `POST /:slug/restore`, `GET/POST /:slug/comments`, `POST /:slug/comments/:id/resolve|reopen`, `GET /:slug/versions/:n/raw`. Owner: `POST /v1/shares/:slug/accept`, `DELETE /v1/shares/:slug/comments/:id`, and `collab` on create and `PATCH`. See [`superpowers/specs/2026-11-30-collab-markdown-design.md`](superpowers/specs/2026-11-30-collab-markdown-design.md).
+- Still planned: token-authenticated comments on other kinds of share.
 - Public on `js.btv.pw`: `GET /<slug>`, `/<slug>.json`, `/<slug>.md`, `/<slug>/raw[/<path>]` (which redirects to `jsu.btv.pw` for HTML), `POST /<slug>/unlock`, `/llms.txt`, `/healthz`
 - `jsu.btv.pw`: `GET /<slug>/<version>/<path>`, served with the CSP sandbox header. Nothing else is served on that host.
 

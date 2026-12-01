@@ -11,7 +11,7 @@
 </div>{{end}}
 {{define "content"}}{{with .Collab}}<div class="collab" id="collab" data-slug="{{.Slug}}" data-version="{{.Version}}" data-final="{{.FinalURL}}">
 <div class="doc">
-{{if eq .View "final"}}<article class="prose" id="doc">{{range .Blocks}}<div class="blk" id="b{{.Index}}" data-quote="{{.Quote}}">{{.HTML}}{{if .Threads}}<a class="badge" href="#t{{.Thread}}" title="Comments on this paragraph">💬 {{.Threads}}</a>{{end}}{{if $.Collab.Writable}}<button type="button" class="addc" data-js hidden title="Comment on this paragraph" aria-label="Comment on this paragraph">+</button>{{end}}</div>{{end}}</article>
+{{if eq .View "final"}}<article class="prose" id="doc">{{range .Blocks}}<div class="blk" id="b{{.Index}}" data-quote="{{.Quote}}">{{.HTML}}{{if .Threads}}<a class="badge" href="#t{{.Thread}}" title="Comments on this paragraph">💬 {{.Threads}}</a>{{end}}{{if and $.Collab.Writable .Quote}}<button type="button" class="addc" data-js hidden title="Comment on this paragraph" aria-label="Comment on this paragraph">+</button>{{end}}</div>{{end}}</article>
 {{else}}<article class="prose" id="doc"><p class="meta">Changes from v{{.From}} to v{{.To}}. Removed text is red, added text is green.</p>
 {{if .NoChanges}}<p class="nochanges">No changes between these versions.</p>{{end}}
 {{range .Diff}}<div class="d-{{.Op}}">{{.HTML}}</div>{{end}}</article>{{end}}

@@ -28,6 +28,33 @@ pbpaste | ./dist/js - --md --title "Meeting notes"
 Shares never expire unless you ask (`--ttl 24h`, `--views 5`, `--once`, `js expire`).
 Expired content can be revived for 7 days, then it's purged.
 
+## Editing together
+A Markdown share can be opened up so that whoever has the link can change the text and comment
+on it. There is no login: people type a name.
+
+```sh
+./dist/js notes.md --collab      # anyone with the link can edit and comment
+./dist/js collab k7Qz2mPa off    # stop it (history and comments stay, read-only); `on` to resume
+```
+
+The page has two views. **Final** is the document as it now reads. **Changes** shows what
+differs from the text you last published: removed text in red, added text in green. Every save
+is kept as a version with the name of who saved it, and any version can be downloaded as `.md`
+or restored. Comments attach to a paragraph, take replies and can be resolved or reopened.
+
+```sh
+./dist/js read k7Qz2mPa --text > notes.md   # bring the edited Markdown back
+./dist/js accept k7Qz2mPa                   # changes so far are taken; Changes compares from here
+./dist/js notes.md --update k7Qz2mPa        # publish your file as the next version
+./dist/js comment ls k7Qz2mPa               # list comments
+./dist/js comment rm k7Qz2mPa 12            # remove comment 12 and its replies
+```
+
+`--update` is refused while the share holds edits made from the link, because your file does
+not contain them: read them back first, or pass `--force`. Collab works for single Markdown
+files only and cannot be combined with `--views` or `--once`. A share holds at most 1,000
+versions and 2,000 comments, and a document at most 1 MB.
+
 ## Mac app (parallel clipboard)
 A menu bar app with its own copy and paste. The system ⌘C/⌘V and clipboard are left alone.
 
