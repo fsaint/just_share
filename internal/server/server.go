@@ -36,6 +36,7 @@ type server struct {
 	content     http.Handler
 	reqLim      *ipLimiter // nil when limiting is disabled
 	authLim     *ipLimiter
+	writeLim    *ipLimiter // edits and comments from share links
 }
 
 // New builds the jsd handler. Requests whose Host matches ContentBase get the content handler.
@@ -74,6 +75,8 @@ func New(cfg Config, st *store.Store, bl *blob.Store) (http.Handler, error) {
 	m.Handle("POST /v1/shares/{slug}/finalize", s.authF("shares:write", s.finalize))
 	m.Handle("POST /v1/shares/{slug}/expire", s.authF("shares:write", s.expireShare))
 	m.Handle("POST /v1/shares/{slug}/revive", s.authF("shares:write", s.reviveShare))
+	m.Handle("POST /v1/shares/{slug}/accept", s.authF("shares:write", s.acceptChanges))
+	m.Handle("DELETE /v1/shares/{slug}/comments/{id}", s.authF("shares:write", s.deleteComment))
 	s.routePublic(m)
 	s.content = s.contentHandler()
 	return s, nil

@@ -29,6 +29,7 @@ func (s *server) routePublic(m *http.ServeMux) {
 	m.HandleFunc("GET /{slug}/raw", s.raw)
 	m.HandleFunc("GET /{slug}/thumb.jpg", s.thumb)
 	m.HandleFunc("GET /{slug}/raw/{path...}", s.raw)
+	s.routeCollab(m)
 	m.HandleFunc("GET /static/viewer.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
@@ -47,6 +48,7 @@ type page struct {
 	Text                   string
 	OGImage, OGDescription string
 	CanonicalURL           string
+	Collab                 *collabView // set on shares that are, or have been, collaborative
 }
 
 func (s *server) renderPage(w http.ResponseWriter, code int, name string, p page) {
@@ -58,7 +60,12 @@ func (s *server) renderPage(w http.ResponseWriter, code int, name string, p page
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src * data:; media-src 'self'; frame-src "+s.cfg.ContentBase+"; base-uri 'none'; form-action 'none'")
+	scripts := ""
+	if p.Collab != nil && p.Collab.Writable {
+		// The only pages that run a script: one same-origin file that posts edits and comments.
+		scripts = "script-src 'self'; connect-src 'self'; "
+	}
+	h.Set("Content-Security-Policy", "default-src 'none'; "+scripts+"style-src 'self' 'unsafe-inline'; img-src * data:; media-src 'self'; frame-src "+s.cfg.ContentBase+"; base-uri 'none'; form-action 'none'")
 	if p.Slug != "" {
 		h.Set("Link", `</`+p.Slug+`.json>; rel="alternate"; type="application/json"`)
 		p.ManifestPath = "/" + p.Slug + ".json"
@@ -140,6 +147,10 @@ func (s *server) viewer(w http.ResponseWriter, r *http.Request) {
 		p.AssetURL = contentURL
 		s.renderPage(w, 200, "html", p)
 	case share.KindMarkdown:
+		if sh.CollabFloor != nil {
+			s.collabPage(w, r, sh, p)
+			return
+		}
 		b, err := s.readBlob(f.SHA256, maxInlineMarkdown)
 		if err != nil {
 			http.Error(w, err.Error(), 500)

@@ -29,6 +29,9 @@ func BuildManifest(base string, s store.Share, files []store.File, now time.Time
 		Status: status, Owner: Owner{DisplayName: "Felipe"}, TextURL: base + "/" + s.Slug + ".md",
 		Files: []ManifestFile{},
 	}
+	if s.Collab {
+		m.Collab, m.CommentsURL = true, base+"/"+s.Slug+"/comments"
+	}
 	for _, f := range files {
 		m.Files = append(m.Files, ManifestFile{Path: f.Path, MIME: f.MIME, Size: f.Size, SHA256: f.SHA256,
 			RawURL: base + "/" + s.Slug + "/raw/" + EscapePath(f.Path)})

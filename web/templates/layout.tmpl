@@ -19,7 +19,7 @@
 {{if .CSS}}<style>{{.CSS}}</style>{{end}}
 </head>
 <body class="kind-{{.Kind}}">
-<header class="bar"><span class="title">{{.Title}}</span>{{if .DownloadURL}}<a class="btn" href="{{.DownloadURL}}" download>Download</a>{{end}}</header>
+<header class="bar"><span class="title">{{.Title}}</span>{{block "bar" .}}{{end}}{{if .DownloadURL}}<a class="btn" href="{{.DownloadURL}}" download>Download</a>{{end}}</header>
 <main>{{template "content" .}}</main>
 </body>
 </html>{{end}}

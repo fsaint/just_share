@@ -106,4 +106,5 @@ func (s *server) setupLimits() {
 	s.cfg.Limits = l
 	s.reqLim = newIPLimiter(rate.Limit(l.PerSec), l.Burst)
 	s.authLim = newIPLimiter(rate.Limit(l.AuthFailPerMin/60), l.AuthFailBurst)
+	s.writeLim = newIPLimiter(rate.Limit(collabWritesPerMin/60.0), collabWritesPerMin)
 }

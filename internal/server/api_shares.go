@@ -94,7 +94,13 @@ func (s *server) createShare(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid slug: use 3-64 chars of a-z, 0-9 and -")
 		return
 	}
-	ns := store.NewShare{UserID: tokenFrom(r).UserID, Slug: req.Slug, Kind: req.Kind, Title: req.Title}
+	if req.Collab {
+		if msg := collabEligible(req.Kind, len(files), req.MaxViews != nil); msg != "" {
+			writeErr(w, 400, msg)
+			return
+		}
+	}
+	ns := store.NewShare{UserID: tokenFrom(r).UserID, Slug: req.Slug, Kind: req.Kind, Title: req.Title, Collab: req.Collab}
 	if req.TTL != "" {
 		d, err := share.ParseTTL(req.TTL)
 		if err != nil {
@@ -155,6 +161,23 @@ func (s *server) newVersion(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
+	}
+	if sh.CollabFloor != nil {
+		if len(files) != 1 {
+			writeErr(w, 400, "a collaborative share holds exactly one Markdown file")
+			return
+		}
+		// The owner's file cannot contain edits made from the link; publishing it would bury them.
+		vs, err := s.st.Versions(r.Context(), sh.ID)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if len(vs) > 0 && vs[len(vs)-1].Origin == "link" && !req.Force {
+			writeErr(w, 409, "this share has edits made from its link that your file does not include. Take them first with `js read "+
+				sh.Slug+" --text > FILE`, or publish anyway with --force")
+			return
+		}
 	}
 	if err := s.st.SetPending(r.Context(), sh.ID, files); err != nil {
 		writeErr(w, 500, err.Error())
@@ -246,6 +269,27 @@ func (s *server) patchShare(w http.ResponseWriter, r *http.Request) {
 			t = &v
 		}
 		exp = &t
+	}
+	if req.MaxViews != nil && *req.MaxViews > 0 && (sh.CollabFloor != nil || (req.Collab != nil && *req.Collab)) {
+		writeErr(w, 400, "a collaborative share cannot have a view limit")
+		return
+	}
+	if req.Collab != nil && *req.Collab != sh.Collab {
+		if *req.Collab {
+			files, err := s.st.Files(r.Context(), sh.ID, sh.CurrentVersion)
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			if msg := collabEligible(sh.Kind, len(files), sh.MaxViews != nil); msg != "" {
+				writeErr(w, 400, msg)
+				return
+			}
+		}
+		if err := s.st.SetCollab(r.Context(), sh.ID, *req.Collab); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 	}
 	var mv **int
 	if req.MaxViews != nil {

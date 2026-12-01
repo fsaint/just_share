@@ -23,6 +23,10 @@ type CreateShareRequest struct {
 	TTL      string     `json:"ttl,omitempty"`
 	MaxViews *int       `json:"max_views,omitempty"`
 	Slug     string     `json:"slug,omitempty"`
+	// Collab lets anyone with the link edit and comment (single-file Markdown shares only).
+	Collab bool `json:"collab,omitempty"`
+	// Force publishes a new version over edits made from the link that the file may not include.
+	Force bool `json:"force,omitempty"`
 }
 
 // UploadTarget says whether a file must be uploaded (to the tus endpoint /v1/uploads/).
@@ -51,6 +55,20 @@ type UpdateShareRequest struct {
 	Title    *string `json:"title,omitempty"`
 	TTL      *string `json:"ttl,omitempty"`
 	MaxViews *int    `json:"max_views,omitempty"`
+	Collab   *bool   `json:"collab,omitempty"`
+}
+
+// Comment is a comment on a collab share. Replies carry parent_id; only root comments resolve.
+type Comment struct {
+	ID         int64      `json:"id"`
+	ParentID   *int64     `json:"parent_id,omitempty"`
+	Version    int        `json:"version"`
+	Author     string     `json:"author"`
+	Body       string     `json:"body"`
+	Quote      string     `json:"quote"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	ResolvedBy string     `json:"resolved_by,omitempty"`
 }
 
 // Owner is the public identity on a manifest.
@@ -91,6 +109,9 @@ type Manifest struct {
 	Files     []ManifestFile `json:"files"`
 	TextURL   string         `json:"text_url"`
 	Media     Media          `json:"media"`
+	// Collab shares can be edited and commented on by anyone with the link.
+	Collab      bool   `json:"collab,omitempty"`
+	CommentsURL string `json:"comments_url,omitempty"`
 }
 
 // ErrorResponse is the JSON error body.
