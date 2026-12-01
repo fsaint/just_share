@@ -257,3 +257,73 @@ func TestTokenSetRemembersServerWithKeychain(t *testing.T) {
 		t.Fatal("token written to the config file although the Keychain worked")
 	}
 }
+
+func TestCLICollabFlow(t *testing.T) {
+	base := testServer(t)
+	p := writeTemp(t, "notes.md", "# Notes\n\nFirst draft.\n")
+	out, _, err := run(t, "", p, "--collab", "--json", "--no-copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fr api.FinalizeResponse
+	json.Unmarshal([]byte(out), &fr)
+	slug := fr.Manifest.Slug
+	if !fr.Manifest.Collab {
+		t.Fatalf("manifest: %+v", fr.Manifest)
+	}
+
+	// A recipient edits and comments through the public routes.
+	post := func(path, body string) {
+		t.Helper()
+		r, err := http.Post(base+"/"+slug+path, "application/json", strings.NewReader(body))
+		if err != nil || r.StatusCode != 201 {
+			t.Fatalf("POST %s: %v %v", path, r.Status, err)
+		}
+		r.Body.Close()
+	}
+	post("/edits", `{"base_version":1,"author":"Ana","body":"# Notes\n\nSecond draft.\n"}`)
+	post("/comments", `{"author":"Ana","body":"Looks good"}`)
+
+	// Export back to Markdown.
+	if out, _, err := run(t, "", "read", slug, "--text"); err != nil || out != "# Notes\n\nSecond draft.\n" {
+		t.Fatalf("read: %q %v", out, err)
+	}
+
+	// Publishing the stale local file is refused until forced.
+	_, _, err = run(t, "", p, "--update", slug, "--no-copy")
+	if err == nil || !strings.Contains(err.Error(), "--force") || !strings.Contains(err.Error(), "js read "+slug) {
+		t.Fatalf("update over link edits: %v", err)
+	}
+	if out, _, err := run(t, "", "accept", slug); err != nil || !strings.Contains(out, "v2 accepted") {
+		t.Fatalf("accept: %q %v", out, err)
+	}
+	if _, _, err := run(t, "", p, "--update", slug, "--force", "--no-copy"); err != nil {
+		t.Fatalf("forced update: %v", err)
+	}
+
+	out, _, err = run(t, "", "comment", "ls", slug)
+	if err != nil || !strings.Contains(out, "Looks good") || !strings.Contains(out, "Ana") {
+		t.Fatalf("comment ls: %q %v", out, err)
+	}
+	if out, _, err := run(t, "", "comment", "rm", slug, "1"); err != nil || !strings.Contains(out, "removed comment 1") {
+		t.Fatalf("comment rm: %q %v", out, err)
+	}
+	if out, _, _ := run(t, "", "comment", "ls", slug); strings.Contains(out, "Looks good") {
+		t.Fatalf("comment still listed: %q", out)
+	}
+
+	if out, _, err := run(t, "", "collab", slug, "off"); err != nil || !strings.Contains(out, "collab off") {
+		t.Fatalf("collab off: %q %v", out, err)
+	}
+	if out, _, _ := run(t, "", "info", slug); strings.Contains(out, "Collab:") {
+		t.Fatalf("info after off: %q", out)
+	}
+	if _, _, err := run(t, "", "collab", slug, "maybe"); err == nil {
+		t.Fatal("collab maybe accepted")
+	}
+	// Not for other kinds.
+	txt := writeTemp(t, "a.bin", "\x00\x01")
+	if _, _, err := run(t, "", txt, "--collab", "--no-copy"); err == nil || !strings.Contains(err.Error(), "Markdown") {
+		t.Fatalf("collab on a binary: %v", err)
+	}
+}

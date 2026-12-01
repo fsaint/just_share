@@ -68,6 +68,9 @@ func (a *app) printManifest(m api.Manifest) error {
 	}
 	fmt.Fprintf(a.out, "URL:      %s\nTitle:    %s\nKind:     %s\nVersion:  %d\nStatus:   %s\nViews:    %d\nCreated:  %s\n",
 		m.URL, m.Title, m.Kind, m.Version, status(m), m.ViewCount, m.CreatedAt.Local().Format(time.DateTime))
+	if m.Collab {
+		fmt.Fprintln(a.out, "Collab:   on (anyone with the link can edit and comment)")
+	}
 	for _, f := range m.Files {
 		fmt.Fprintf(a.out, "File:     %s (%s, %d bytes)\n", f.Path, f.MIME, f.Size)
 	}

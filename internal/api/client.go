@@ -83,6 +83,8 @@ type PutOptions struct {
 	MaxViews *int
 	Slug     string
 	Update   string
+	Collab   bool // let anyone with the link edit and comment (Markdown only)
+	Force    bool // with Update: publish over edits made from the link
 	Progress func(ProgressEvent)
 }
 
@@ -184,7 +186,7 @@ func (c *Client) Put(ctx context.Context, o PutOptions) (FinalizeResponse, error
 	if len(o.Files) == 0 {
 		return FinalizeResponse{}, errors.New("nothing to share")
 	}
-	req := CreateShareRequest{Kind: o.Kind, Title: o.Title, TTL: o.TTL, MaxViews: o.MaxViews, Slug: o.Slug}
+	req := CreateShareRequest{Kind: o.Kind, Title: o.Title, TTL: o.TTL, MaxViews: o.MaxViews, Slug: o.Slug, Collab: o.Collab, Force: o.Force}
 	if req.Title == "" {
 		req.Title = path.Base(o.Files[0].Path)
 	}
@@ -285,6 +287,28 @@ func (c *Client) Expire(ctx context.Context, slug string) (Manifest, error) {
 // Revive clears all expiry (within the purge grace period).
 func (c *Client) Revive(ctx context.Context, slug string) (Manifest, error) {
 	return c.slugOp(ctx, "POST", slug, "/revive")
+}
+
+// SetCollab turns editing and commenting from the link on or off.
+func (c *Client) SetCollab(ctx context.Context, slug string, on bool) (Manifest, error) {
+	var m Manifest
+	return m, c.do(ctx, "PATCH", "/v1/shares/"+url.PathEscape(SlugOf(slug)), UpdateShareRequest{Collab: &on}, &m)
+}
+
+// Accept marks the current text as taken: the Changes view compares from here on.
+func (c *Client) Accept(ctx context.Context, slug string) (Manifest, error) {
+	return c.slugOp(ctx, "POST", slug, "/accept")
+}
+
+// Comments lists the comments of a collab share. No token needed.
+func (c *Client) Comments(ctx context.Context, slug string) ([]Comment, error) {
+	var out []Comment
+	return out, c.do(ctx, "GET", "/"+url.PathEscape(SlugOf(slug))+"/comments", nil, &out)
+}
+
+// DeleteComment removes a comment and its replies from one of the caller's shares.
+func (c *Client) DeleteComment(ctx context.Context, slug string, id int64) error {
+	return c.do(ctx, "DELETE", "/v1/shares/"+url.PathEscape(SlugOf(slug))+"/comments/"+strconv.FormatInt(id, 10), nil, nil)
 }
 
 // Delete deletes a share.

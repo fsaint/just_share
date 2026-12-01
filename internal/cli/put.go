@@ -19,6 +19,7 @@ type putOpts struct {
 	kind, title, ttl, slug, update, progress string
 	views                                    int
 	once, md, clip, noCopy, keepGPS          bool
+	collab, force                            bool
 }
 
 // gpsMIMEs and gpsExts are photo formats whose EXIF/XMP may carry a location.
@@ -67,6 +68,8 @@ func addPutFlags(c *cobra.Command, o *putOpts) {
 	f.BoolVar(&o.once, "once", false, "burn after reading (same as --views 1)")
 	f.StringVar(&o.slug, "slug", "", "custom slug, e.g. q3-report")
 	f.StringVar(&o.update, "update", "", "publish as a new version of SLUG (same URL)")
+	f.BoolVar(&o.collab, "collab", false, "let anyone with the link edit and comment (Markdown only)")
+	f.BoolVar(&o.force, "force", false, "with --update: publish over edits made from the link")
 	f.BoolVar(&o.clip, "clip", false, "share the clipboard (image or text)")
 	f.BoolVar(&o.noCopy, "no-copy", false, "don't copy the URL to the clipboard")
 	f.StringVar(&o.progress, "progress", "", "progress output: ndjson")
@@ -103,7 +106,7 @@ func (a *app) put(cmd *cobra.Command, args []string, o *putOpts) error {
 	if err != nil {
 		return emitErr(err)
 	}
-	opts := api.PutOptions{Kind: share.Kind(o.kind), Title: o.title, TTL: o.ttl, Slug: o.slug, Update: o.update}
+	opts := api.PutOptions{Kind: share.Kind(o.kind), Title: o.title, TTL: o.ttl, Slug: o.slug, Update: o.update, Collab: o.collab, Force: o.force}
 	if o.md {
 		opts.Kind = share.KindMarkdown
 	}
