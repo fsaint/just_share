@@ -27,8 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSLog("JustShare: launched, js = %@", model.runner?.binary.path ?? "not found")
         Task { await model.refresh() }
 
-        // `--share <path>` shares a file at launch. It exists for scripted checks of the upload path.
         let args = CommandLine.arguments
+        // `--launch-at-login on|off` sets the login item without opening Settings.
+        if let i = args.firstIndex(of: "--launch-at-login"), i + 1 < args.count {
+            LoginItem.set(args[i + 1] == "on")
+        }
+        // `--share <path>` shares a file at launch. It exists for scripted checks of the upload path.
         if let i = args.firstIndex(of: "--share"), i + 1 < args.count {
             let url = URL(fileURLWithPath: args[i + 1])
             model.share([Capture(path: url.path, title: url.lastPathComponent,

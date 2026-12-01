@@ -33,11 +33,25 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var accessibility = Permissions.accessibility
     @State private var screenRecording = Permissions.screenRecording
+    @State private var launchAtLogin = LoginItem.isEnabled
+    @State private var loginItemError: String?
 
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { on in
+                        loginItemError = LoginItem.set(on)
+                        launchAtLogin = LoginItem.isEnabled
+                    }))
+                if let loginItemError {
+                    Text(loginItemError).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             Section("Shortcuts") {
                 KeyboardShortcuts.Recorder("Copy to Just Share", name: .copyToJustShare)
                 KeyboardShortcuts.Recorder("Paste link", name: .pasteLink)
@@ -75,6 +89,7 @@ struct SettingsView: View {
         .onReceive(timer) { _ in
             accessibility = Permissions.accessibility
             screenRecording = Permissions.screenRecording
+            launchAtLogin = LoginItem.isEnabled
         }
     }
 
