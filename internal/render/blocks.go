@@ -1,0 +1,100 @@
+package render
+
+import (
+	"bytes"
+	"html/template"
+	"strings"
+
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+)
+
+// Block is one top-level piece of a Markdown document: a paragraph, a heading, a list, a code
+// block. The Sources of a document's blocks concatenate to the document exactly.
+type Block struct {
+	Source string
+	HTML   template.HTML
+}
+
+// Key is how a block is identified across versions and in comment quotes: its source with
+// line endings normalized and surrounding whitespace removed.
+func Key(source string) string {
+	return strings.TrimSpace(strings.ReplaceAll(source, "\r\n", "\n"))
+}
+
+// Blocks splits a document into its top-level blocks. The document is parsed once, so reference
+// links, footnotes and heading ids resolve as they do in Markdown; each block is then rendered
+// and sanitized on its own.
+func Blocks(src []byte) ([]Block, error) {
+	doc := mdEngine.Parser().Parse(text.NewReader(src))
+	type part struct {
+		start int
+		html  bytes.Buffer
+	}
+	var parts []*part
+	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
+		var buf bytes.Buffer
+		if err := mdEngine.Renderer().Render(&buf, src, n); err != nil {
+			return nil, err
+		}
+		start := nodeStart(n, src)
+		if len(parts) == 0 {
+			start = 0 // anything before the first block belongs to it
+		} else if last := parts[len(parts)-1]; start <= last.start {
+			// No usable position (a thematic break, footnotes gathered at the end): keep it with
+			// the block before it.
+			last.html.Write(buf.Bytes())
+			continue
+		}
+		p := &part{start: start}
+		p.html.Write(buf.Bytes())
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		if len(src) == 0 {
+			return nil, nil
+		}
+		return []Block{{Source: string(src)}}, nil
+	}
+	out := make([]Block, len(parts))
+	for i, p := range parts {
+		end := len(src)
+		if i+1 < len(parts) {
+			end = parts[i+1].start
+		}
+		out[i] = Block{Source: string(src[p.start:end]), HTML: template.HTML(policy.SanitizeBytes(p.html.Bytes()))}
+	}
+	return out, nil
+}
+
+// nodeStart returns the offset of the line on which n begins, or -1 when it has no position.
+func nodeStart(n ast.Node, src []byte) int {
+	min := -1
+	see := func(p int) {
+		if p >= 0 && p <= len(src) && (min < 0 || p < min) {
+			min = p
+		}
+	}
+	ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		see(c.Pos())
+		if c.Type() == ast.TypeBlock {
+			if l := c.Lines(); l != nil && l.Len() > 0 {
+				see(l.At(0).Start)
+			}
+			if f, ok := c.(*ast.FencedCodeBlock); ok && f.Info != nil {
+				see(f.Info.Segment.Start)
+			}
+		}
+		if t, ok := c.(*ast.Text); ok {
+			see(t.Segment.Start)
+		}
+		return ast.WalkContinue, nil
+	})
+	if min < 0 {
+		return -1
+	}
+	return bytes.LastIndexByte(src[:min], '\n') + 1
+}
