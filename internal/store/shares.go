@@ -33,6 +33,8 @@ type Share struct {
 	Collab          bool
 	BaselineVersion *int
 	CollabFloor     *int
+	// OwnerSeen is the newest version the owner has pulled to their own copy (js pull).
+	OwnerSeen *int
 }
 
 // File is one file of a share version.
@@ -70,7 +72,7 @@ func Active(s Share, now time.Time) bool {
 		(s.MaxViews == nil || s.ViewCount < *s.MaxViews)
 }
 
-const shareCols = `id, slug, user_id, kind, title, visibility, expires_at, max_views, view_count, current_version, created_at, updated_at, expired_at, deleted_at, purged_at, collab, baseline_version, collab_floor`
+const shareCols = `id, slug, user_id, kind, title, visibility, expires_at, max_views, view_count, current_version, created_at, updated_at, expired_at, deleted_at, purged_at, collab, baseline_version, collab_floor, owner_seen`
 
 type scanner interface{ Scan(...any) error }
 
@@ -78,10 +80,10 @@ func scanShare(r scanner) (Share, error) {
 	var s Share
 	var kind string
 	var exp, expd, del, pur sql.NullInt64
-	var maxv, base, floor sql.NullInt64
+	var maxv, base, floor, seen sql.NullInt64
 	var created, updated int64
 	err := r.Scan(&s.ID, &s.Slug, &s.UserID, &kind, &s.Title, &s.Visibility, &exp, &maxv, &s.ViewCount, &s.CurrentVersion, &created, &updated, &expd, &del, &pur,
-		&s.Collab, &base, &floor)
+		&s.Collab, &base, &floor, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -94,7 +96,7 @@ func scanShare(r scanner) (Share, error) {
 		n := int(maxv.Int64)
 		s.MaxViews = &n
 	}
-	s.BaselineVersion, s.CollabFloor = intPtr(base), intPtr(floor)
+	s.BaselineVersion, s.CollabFloor, s.OwnerSeen = intPtr(base), intPtr(floor), intPtr(seen)
 	s.CreatedAt = time.UnixMilli(created).UTC()
 	s.UpdatedAt = time.UnixMilli(updated).UTC()
 	return s, nil

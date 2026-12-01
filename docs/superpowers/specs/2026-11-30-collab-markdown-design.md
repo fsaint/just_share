@@ -213,8 +213,11 @@ schema), `docs/PLAN.md` (this lands ahead of M4/M5).
 
 Differences from the text above, decided during the build and its review:
 
-- **Publishing over recipient edits** is built as proposed: refused unless `--force`. The check
-  is repeated at finalize, so an edit that lands between the two steps of an upload is not buried.
+- **Publishing over recipient edits** is refused unless the owner has pulled the current text
+  (`js pull SLUG FILE` writes it to their file and records the version they now hold) or passes
+  `--force`. The check is repeated at finalize, so an edit that lands between the two steps of
+  an upload is not buried. A first trial of the review loop showed that refusing until `--force`
+  alone made the normal loop (read back, edit, publish) impossible without discarding the check.
 - **Comment anchors.** A comment's `quote` must be a paragraph of the current version (409
   otherwise). The server keeps a hash of it (`anchor`) and a 90-character excerpt (`quote`),
   not the full text, so comments cannot be used to store copies of the document.

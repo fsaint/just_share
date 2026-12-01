@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -30,6 +31,38 @@ func (a *app) collabCmd() *cobra.Command {
 				return a.printJSON(m)
 			}
 			fmt.Fprintf(a.out, "%s: collab %s\n", m.URL, args[1])
+			return nil
+		},
+	}
+}
+
+func (a *app) pullCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "pull SLUG|URL FILE",
+		Short: "Write a share's current text to FILE, so your copy has the edits made from the link",
+		Long: "Write the current text of one of your shares to FILE (- for stdout), replacing it.\n" +
+			"After a pull, `js FILE --update SLUG` publishes your copy as the next version.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := a.client(true)
+			if err != nil {
+				return err
+			}
+			b, m, err := client.Pull(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if args[1] == "-" {
+				_, err = a.out.Write(b)
+				return err
+			}
+			if err := os.WriteFile(args[1], b, 0o644); err != nil {
+				return err
+			}
+			if a.jsonOut {
+				return a.printJSON(m)
+			}
+			fmt.Fprintf(a.out, "%s: v%d of %s\n", args[1], m.Version, m.URL)
 			return nil
 		},
 	}

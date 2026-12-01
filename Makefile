@@ -89,3 +89,11 @@ app-install: app
 	ln -sf "/Applications/Just Share.app/Contents/MacOS/js" "$(JS_LINK)"
 	open "/Applications/Just Share.app"
 	@echo "installed /Applications/Just Share.app and $(JS_LINK)"
+
+# Install the Claude Code skill that teaches agents to use js (copied, so it survives branch switches).
+SKILLS_DIR ?= $(HOME)/.claude/skills
+.PHONY: skill-install
+skill-install:
+	mkdir -p "$(SKILLS_DIR)/just-share"
+	cp skills/just-share/SKILL.md "$(SKILLS_DIR)/just-share/SKILL.md"
+	@echo "installed $(SKILLS_DIR)/just-share/SKILL.md"

@@ -56,6 +56,6 @@ func NewRoot(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	}
 	root.AddCommand(a.putCmd(), a.lsCmd(), a.infoCmd(), a.readCmd(), a.openCmd(), a.tokenCmd(),
 		a.lifecycleCmd("expire", "Expire a share now"), a.lifecycleCmd("revive", "Clear a share's expiry (within the 7-day grace)"),
-		a.rmCmd(), a.collabCmd(), a.acceptCmd(), a.commentCmd())
+		a.rmCmd(), a.collabCmd(), a.pullCmd(), a.acceptCmd(), a.commentCmd())
 	return root
 }

@@ -289,12 +289,32 @@ func TestCLICollabFlow(t *testing.T) {
 		t.Fatalf("read: %q %v", out, err)
 	}
 
-	// Publishing the stale local file is refused until forced.
+	// Publishing the stale local file is refused; after a pull the merged file goes through,
+	// and the share URL works wherever a slug does.
 	_, _, err = run(t, "", p, "--update", slug, "--no-copy")
-	if err == nil || !strings.Contains(err.Error(), "--force") || !strings.Contains(err.Error(), "js read "+slug) {
+	if err == nil || !strings.Contains(err.Error(), "--force") || !strings.Contains(err.Error(), "js pull "+slug) {
 		t.Fatalf("update over link edits: %v", err)
 	}
-	if out, _, err := run(t, "", "accept", slug); err != nil || !strings.Contains(out, "v2 accepted") {
+	if out, _, err := run(t, "", "pull", base+"/"+slug, p); err != nil || !strings.Contains(out, "v2 of") {
+		t.Fatalf("pull: %q %v", out, err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "# Notes\n\nSecond draft.\n" {
+		t.Fatalf("pulled file: %q", b)
+	}
+	os.WriteFile(p, []byte("# Notes\n\nSecond draft, with my reply.\n"), 0o644)
+	if _, _, err := run(t, "", p, "--update", base+"/"+slug, "--no-copy"); err != nil {
+		t.Fatalf("update after pull: %v", err)
+	}
+	post("/edits", `{"base_version":3,"author":"Ana","body":"# Notes\n\nThird draft.\n"}`)
+	if out, _, err := run(t, "", "pull", slug, "-"); err != nil || out != "# Notes\n\nThird draft.\n" {
+		t.Fatalf("pull to stdout: %q %v", out, err)
+	}
+	post("/edits", `{"base_version":4,"author":"Ana","body":"# Notes\n\nFourth draft.\n"}`)
+	_, _, err = run(t, "", p, "--update", slug, "--no-copy")
+	if err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("update over an edit newer than the pull: %v", err)
+	}
+	if out, _, err := run(t, "", "accept", slug); err != nil || !strings.Contains(out, "v5 accepted") {
 		t.Fatalf("accept: %q %v", out, err)
 	}
 	if _, _, err := run(t, "", p, "--update", slug, "--force", "--no-copy"); err != nil {

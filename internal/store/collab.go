@@ -169,3 +169,8 @@ func (s *Store) SetPendingBase(ctx context.Context, shareID int64, base *int) er
 	}
 	return s.execOne(ctx, `UPDATE shares SET pending_base = ? WHERE id = ? AND deleted_at IS NULL`, arg, shareID)
 }
+
+// SetOwnerSeen records that the owner's own copy includes everything up to version v.
+func (s *Store) SetOwnerSeen(ctx context.Context, shareID int64, v int) error {
+	return s.execOne(ctx, `UPDATE shares SET owner_seen = MAX(COALESCE(owner_seen, 0), ?) WHERE id = ? AND deleted_at IS NULL`, v, shareID)
+}

@@ -78,6 +78,7 @@ func New(cfg Config, st *store.Store, bl *blob.Store) (http.Handler, error) {
 	m.Handle("POST /v1/shares/{slug}/expire", s.authF("shares:write", s.expireShare))
 	m.Handle("POST /v1/shares/{slug}/revive", s.authF("shares:write", s.reviveShare))
 	m.Handle("POST /v1/shares/{slug}/accept", s.authF("shares:write", s.acceptChanges))
+	m.Handle("POST /v1/shares/{slug}/seen", s.authF("shares:write", s.markSeen))
 	m.Handle("DELETE /v1/shares/{slug}/comments/{id}", s.authF("shares:write", s.deleteComment))
 	s.routePublic(m)
 	s.content = s.contentHandler()

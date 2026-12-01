@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fsaint/justshare/internal/api"
@@ -343,7 +343,7 @@ func TestCollabBaselineAcceptAndUpdate(t *testing.T) {
 	docV3 := docV1 + "\nOwner's own addition.\n"
 	up := mdReq(false)
 	up.Files[0].SHA256, up.Files[0].Size = sha(docV3), int64(len(docV3))
-	if got := wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 409); !strings.Contains(got, "js read "+slug+" --text") || !strings.Contains(got, "--force") {
+	if got := wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 409); !strings.Contains(got, "js pull "+slug) || !strings.Contains(got, "--force") {
 		t.Fatalf("refusal should say how to proceed: %s", got)
 	}
 	if got := readBody(e.do("GET", "/"+slug+"/raw", "", nil)); got != docV2 {
@@ -528,4 +528,21 @@ func TestCollabPageSurvivesHostileMarkup(t *testing.T) {
 	if rest := body[strings.Index(body, `</article>`):]; !strings.Contains(rest, `data-c="author"`) || !strings.Contains(rest, `data-c="src"`) {
 		t.Fatal("controls missing")
 	}
+}
+
+func TestCollabUpdateAllowedAfterPull(t *testing.T) {
+	e := newTestServer(t)
+	slug := e.publish(mdReq(true), docV1).Manifest.Slug
+	wantStatus(t, e.edit(slug, 1, "Ana", docV2), 201)
+	merged := docV2 + "\nOwner's reply to the review.\n"
+	up := mdReq(false)
+	up.Files[0].SHA256, up.Files[0].Size = sha(merged), int64(len(merged))
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 409)
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/seen", "", map[string]int{"version": 2}), 401)
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/seen", e.token, map[string]int{"version": 3}), 400)
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/seen", e.token, map[string]int{"version": 2}), 200)
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 201)
+	// A newer edit from the link is not covered by the earlier pull.
+	wantStatus(t, e.edit(slug, 2, "Bob", docV2+"\nBob.\n"), 201)
+	wantStatus(t, e.do("POST", "/v1/shares/"+slug+"/versions", e.token, up), 409)
 }

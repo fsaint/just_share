@@ -126,8 +126,8 @@ const authorHelp = "a name of 1 to 60 characters is required (not \"owner\")"
 
 // linkEditsHint is the refusal to publish an owner's file over edits it cannot contain.
 func linkEditsHint(slug string) string {
-	return "this share has edits made from its link that your file does not include. Take them first with `js read " +
-		slug + " --text > FILE`, or publish anyway with --force"
+	return "this share has edits made from its link that your file does not include. Take them first with `js pull " +
+		slug + " FILE`, or publish anyway with --force"
 }
 
 // anchorOf identifies a block by its source: what a comment thread is attached to.
@@ -419,6 +419,30 @@ func (s *server) deleteComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// markSeen records that the owner's copy holds the text of a version (js pull), which lets
+// them publish over edits made from the link without force.
+func (s *server) markSeen(w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.ownShare(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Version int `json:"version"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Version < 1 || req.Version > sh.CurrentVersion {
+		writeErr(w, 400, "no such version")
+		return
+	}
+	if err := s.st.SetOwnerSeen(r.Context(), sh.ID, req.Version); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.writeManifest(w, r, 200, sh)
 }
 
 // acceptChanges makes the current version the one the Changes view compares against.

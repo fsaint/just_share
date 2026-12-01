@@ -43,15 +43,15 @@ is kept as a version with the name of who saved it, and any version can be downl
 or restored. Comments attach to a paragraph, take replies and can be resolved or reopened.
 
 ```sh
-./dist/js read k7Qz2mPa --text > notes.md   # bring the edited Markdown back
-./dist/js accept k7Qz2mPa                   # changes so far are taken; Changes compares from here
-./dist/js notes.md --update k7Qz2mPa        # publish your file as the next version
+./dist/js pull k7Qz2mPa notes.md            # bring the edited Markdown back into your file
+./dist/js notes.md --update k7Qz2mPa        # after your own changes, publish it as the next version
+./dist/js accept k7Qz2mPa                   # or take their text as it is; Changes compares from here
 ./dist/js comment ls k7Qz2mPa               # list comments
 ./dist/js comment rm k7Qz2mPa 12            # remove comment 12 and its replies
 ```
 
-`--update` is refused while the share holds edits made from the link, because your file does
-not contain them: read them back first, or pass `--force`. Collab works for single Markdown
+`--update` is refused while the share holds edits made from the link that you have not pulled,
+because your file does not contain them: `js pull` first, or pass `--force` to discard them. Collab works for single Markdown
 files only and cannot be combined with `--views` or `--once`. A share holds at most 1,000
 versions and 2,000 comments, and a document at most 1 MB.
 
@@ -80,6 +80,8 @@ The logic lives in `macos/JustShareCore` (`make app-test`); the app in `macos/Ju
 Region recording (⌃⌘R), launch at login and a notarized download are not built yet.
 
 ## Agents
+`skills/just-share/SKILL.md` teaches Claude Code to share, read and review with `js`; `make skill-install` copies it to `~/.claude/skills`.
+
 Every share URL also resolves to JSON: `curl -H 'Accept: application/json' <url>` or `<url>.json`.
 The manifest lists each file's `raw_url`.
 

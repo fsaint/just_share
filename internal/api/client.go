@@ -213,7 +213,7 @@ func (c *Client) Put(ctx context.Context, o PutOptions) (FinalizeResponse, error
 	}
 	endpoint := "/v1/shares"
 	if o.Update != "" {
-		endpoint = "/v1/shares/" + url.PathEscape(o.Update) + "/versions"
+		endpoint = "/v1/shares/" + url.PathEscape(SlugOf(o.Update)) + "/versions"
 	}
 	var cr CreateShareResponse
 	if err := c.do(ctx, "POST", endpoint, req, &cr); err != nil {
@@ -293,6 +293,37 @@ func (c *Client) Revive(ctx context.Context, slug string) (Manifest, error) {
 func (c *Client) SetCollab(ctx context.Context, slug string, on bool) (Manifest, error) {
 	var m Manifest
 	return m, c.do(ctx, "PATCH", "/v1/shares/"+url.PathEscape(SlugOf(slug)), UpdateShareRequest{Collab: &on}, &m)
+}
+
+// Pull returns the current content of one of the caller's shares and records that the caller
+// now has it, so a later Put with Update is not refused over edits made from the link.
+func (c *Client) Pull(ctx context.Context, slug string) ([]byte, Manifest, error) {
+	for attempt := 0; ; attempt++ {
+		m, err := c.Get(ctx, slug)
+		if err != nil {
+			return nil, m, err
+		}
+		if len(m.Files) != 1 {
+			return nil, m, errors.New("pull works on shares with a single file")
+		}
+		body, _, err := c.Raw(ctx, m.Files[0].RawURL)
+		if err != nil {
+			return nil, m, err
+		}
+		b, err := io.ReadAll(body)
+		body.Close()
+		if err != nil {
+			return nil, m, err
+		}
+		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != m.Files[0].SHA256 {
+			if attempt < 3 {
+				continue // someone saved between the two requests
+			}
+			return nil, m, errors.New("the share kept changing while it was read; try again")
+		}
+		seen := map[string]int{"version": m.Version}
+		return b, m, c.do(ctx, "POST", "/v1/shares/"+url.PathEscape(m.Slug)+"/seen", seen, nil)
+	}
 }
 
 // Accept marks the current text as taken: the Changes view compares from here on.

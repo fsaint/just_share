@@ -171,13 +171,15 @@ func (s *server) newVersion(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "a collaborative share holds exactly one Markdown file")
 			return
 		}
-		// The owner's file cannot contain edits made from the link; publishing it would bury them.
+		// Unless the owner pulled the current text, their file cannot contain the edits made
+		// from the link, and publishing it would bury them.
 		vs, err := s.st.Versions(r.Context(), sh.ID)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		if len(vs) > 0 && vs[len(vs)-1].Origin == "link" && !req.Force {
+		pulled := sh.OwnerSeen != nil && *sh.OwnerSeen >= sh.CurrentVersion
+		if len(vs) > 0 && vs[len(vs)-1].Origin == "link" && !req.Force && !pulled {
 			writeErr(w, 409, linkEditsHint(sh.Slug))
 			return
 		}
