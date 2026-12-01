@@ -17,6 +17,7 @@ Comments can be resolved.
 - The page shows two views of the document: **Final** (rendered, as today) and **Changes**
   (what differs from the owner's last published text, deletions and additions marked).
 - Every save is kept as a version with the name of whoever saved it. Any version can be restored.
+- The edited document can be exported back as a Markdown file, from the page and from `js`.
 - No authentication for recipients. They type a display name.
 
 ## Non-goals
@@ -170,6 +171,16 @@ JavaScript with no build step and no inline script. Non-collab shares are untouc
   are rendered by the server); only editing and commenting need the script.
 - When collab is turned off the same page renders without Edit and comment controls.
 
+### Export back to Markdown
+
+The stored document is always the Markdown source itself: the editor edits it directly and
+nothing is converted, so what comes back out is a normal `.md` file.
+
+- The page's Download button saves the current version as `<original name>.md`.
+- Each entry in the history list has its own download link (`GET /{slug}/versions/{n}/raw`,
+  collab shares only, not below the history floor).
+- `js read SLUG --text > notes.md` writes the current version to a local file, as today.
+
 ### What `js` and agents see
 
 - `js read SLUG --text` and the raw URL return the current version, as today.
@@ -188,7 +199,7 @@ JavaScript with no build step and no inline script. Non-collab shares are untouc
 - Go tests in the style of `internal/server/*_test.go`: non-collab shares refuse every new
   route and keep the script-free policy; edit, conflict, unchanged-text and restore paths;
   limits; expired shares; comment, reply, resolve, reopen, owner delete; baseline rules; the
-  history floor; `--update` refused over link edits and allowed with force; diff output for
+  history floor; per-version download; `--update` refused over link edits and allowed with force; diff output for
   added, removed and edited blocks; names and comments escaped in the page.
 - `collab.js` has no test framework in this repo. It is checked by driving the page in a real
   browser against `make run-dev`: edit and save, conflict, comment, resolve, both views.
