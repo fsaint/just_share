@@ -28,6 +28,11 @@ type Share struct {
 	ExpiredAt      *time.Time
 	DeletedAt      *time.Time
 	PurgedAt       *time.Time
+	// Collab: anyone with the link may edit and comment. CollabFloor is the oldest version the
+	// public history may show; it is set the first time collab is turned on and never cleared.
+	Collab          bool
+	BaselineVersion *int
+	CollabFloor     *int
 }
 
 // File is one file of a share version.
@@ -46,6 +51,7 @@ type NewShare struct {
 	Title     string
 	ExpiresAt *time.Time
 	MaxViews  *int
+	Collab    bool
 }
 
 // ListFilter narrows ListShares. Status is "", "active" or "expired".
@@ -64,7 +70,7 @@ func Active(s Share, now time.Time) bool {
 		(s.MaxViews == nil || s.ViewCount < *s.MaxViews)
 }
 
-const shareCols = `id, slug, user_id, kind, title, visibility, expires_at, max_views, view_count, current_version, created_at, updated_at, expired_at, deleted_at, purged_at`
+const shareCols = `id, slug, user_id, kind, title, visibility, expires_at, max_views, view_count, current_version, created_at, updated_at, expired_at, deleted_at, purged_at, collab, baseline_version, collab_floor`
 
 type scanner interface{ Scan(...any) error }
 
@@ -72,9 +78,10 @@ func scanShare(r scanner) (Share, error) {
 	var s Share
 	var kind string
 	var exp, expd, del, pur sql.NullInt64
-	var maxv sql.NullInt64
+	var maxv, base, floor sql.NullInt64
 	var created, updated int64
-	err := r.Scan(&s.ID, &s.Slug, &s.UserID, &kind, &s.Title, &s.Visibility, &exp, &maxv, &s.ViewCount, &s.CurrentVersion, &created, &updated, &expd, &del, &pur)
+	err := r.Scan(&s.ID, &s.Slug, &s.UserID, &kind, &s.Title, &s.Visibility, &exp, &maxv, &s.ViewCount, &s.CurrentVersion, &created, &updated, &expd, &del, &pur,
+		&s.Collab, &base, &floor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -87,6 +94,7 @@ func scanShare(r scanner) (Share, error) {
 		n := int(maxv.Int64)
 		s.MaxViews = &n
 	}
+	s.BaselineVersion, s.CollabFloor = intPtr(base), intPtr(floor)
 	s.CreatedAt = time.UnixMilli(created).UTC()
 	s.UpdatedAt = time.UnixMilli(updated).UTC()
 	return s, nil
@@ -103,14 +111,18 @@ func (s *Store) CreateShare(ctx context.Context, n NewShare) (Share, error) {
 	if n.MaxViews != nil {
 		maxv = *n.MaxViews
 	}
+	var floor any
+	if n.Collab {
+		floor = 1
+	}
 	for attempt := 0; attempt < 5; attempt++ {
 		slug := n.Slug
 		if slug == "" {
 			slug = share.NewSlug()
 		}
-		row := s.db.QueryRowContext(ctx, `INSERT INTO shares(slug, user_id, kind, title, expires_at, max_views, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?) RETURNING `+shareCols,
-			slug, n.UserID, string(n.Kind), n.Title, msPtr(n.ExpiresAt), maxv, now, now)
+		row := s.db.QueryRowContext(ctx, `INSERT INTO shares(slug, user_id, kind, title, expires_at, max_views, created_at, updated_at, collab, collab_floor)
+			VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING `+shareCols,
+			slug, n.UserID, string(n.Kind), n.Title, msPtr(n.ExpiresAt), maxv, now, now, n.Collab, floor)
 		sh, err := scanShare(row)
 		if isUnique(err) {
 			if n.Slug != "" {
@@ -154,8 +166,19 @@ func (s *Store) Pending(ctx context.Context, shareID int64) ([]File, error) {
 	return files, json.Unmarshal([]byte(raw.String), &files)
 }
 
-// AddVersion records a new version with files, bumps blob refcounts, clears pending.
+// AddVersion records a new version published by the owner: bumps blob refcounts, clears pending
+// and resets the Changes baseline to this version.
 func (s *Store) AddVersion(ctx context.Context, shareID int64, files []File) (int, error) {
+	return s.addVersion(ctx, shareID, -1, files, "", "owner")
+}
+
+// AddLinkVersion records a version saved from the share page by author. It returns ErrConflict
+// when base is no longer the current version.
+func (s *Store) AddLinkVersion(ctx context.Context, shareID int64, base int, files []File, author string) (int, error) {
+	return s.addVersion(ctx, shareID, base, files, author, "link")
+}
+
+func (s *Store) addVersion(ctx context.Context, shareID int64, base int, files []File, author, origin string) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -163,14 +186,24 @@ func (s *Store) AddVersion(ctx context.Context, shareID int64, files []File) (in
 	defer tx.Rollback()
 	now := ms(time.Now())
 	var v int
-	if err := tx.QueryRowContext(ctx, `UPDATE shares SET current_version = current_version + 1, pending_files = NULL, updated_at = ?
-		WHERE id = ? AND deleted_at IS NULL RETURNING current_version`, now, shareID).Scan(&v); err != nil {
+	q := `UPDATE shares SET current_version = current_version + 1, updated_at = ?, pending_files = NULL, baseline_version = NULL
+		WHERE id = ? AND deleted_at IS NULL RETURNING current_version`
+	args := []any{now, shareID}
+	if origin == "link" {
+		q = `UPDATE shares SET current_version = current_version + 1, updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL AND current_version = ? RETURNING current_version`
+		args = append(args, base)
+	}
+	if err := tx.QueryRowContext(ctx, q, args...).Scan(&v); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if origin == "link" {
+				return 0, ErrConflict
+			}
 			return 0, ErrNotFound
 		}
 		return 0, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO share_versions(share_id, version, created_at) VALUES (?,?,?)`, shareID, v, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO share_versions(share_id, version, created_at, author, origin) VALUES (?,?,?,?,?)`, shareID, v, now, author, origin)
 	if err != nil {
 		return 0, err
 	}

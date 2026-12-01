@@ -21,6 +21,7 @@ var (
 	ErrNotFound  = errors.New("not found")
 	ErrSlugTaken = errors.New("slug already taken")
 	ErrGone      = errors.New("share is no longer available")
+	ErrConflict  = errors.New("version conflict")
 )
 
 // Store wraps the SQLite database.
@@ -96,6 +97,14 @@ func msPtr(t *time.Time) any {
 		return nil
 	}
 	return t.UnixMilli()
+}
+
+func intPtr(n sql.NullInt64) *int {
+	if !n.Valid {
+		return nil
+	}
+	v := int(n.Int64)
+	return &v
 }
 
 func fromMS(n sql.NullInt64) *time.Time {
