@@ -1,8 +1,35 @@
 # Just Share
 
 Get a link for a file, an image, a video, a Markdown note or an HTML report, straight from the
-command line, or from a macOS menu bar app that works like a second clipboard.
+command line, from a macOS menu bar app that works like a second clipboard, or from an AI agent.
 Self-hosted at home and free to run. See [`docs/SPEC.md`](docs/SPEC.md) and [`docs/PLAN.md`](docs/PLAN.md).
+
+## Why this exists
+
+For years I was a CloudApp power user. It did one thing and did it well: hit a shortcut, a file
+or a screenshot went up, and the link was already on the clipboard. It was how I sent bug
+screenshots, build artifacts and quick notes to people dozens of times a day.
+
+Then it got worse. The app got heavier and slower, the shortcuts got less reliable, and what used
+to feel like a small native Mac utility started to feel like a web page in a window (my guess is
+that it moved to Electron). Features I didn't want piled up in front of the one I did.
+
+At the same time my work changed: more and more of it now goes through coding agents. An agent
+writes a report, renders a chart or produces a build, and I want to hand it to someone as a link,
+or have the agent read what a colleague sent back. CloudApp was never going to be good at that.
+
+So I built my own. Just Share keeps the part I liked, a shortcut, a link, done, and adds what I
+need now:
+
+- **A native, small Mac app.** SwiftUI in the menu bar, with its own copy and paste
+  (⌃⌘C / ⌃⌘V / ⌃⌘S) so the system clipboard is left alone.
+- **A CLI that is the real engine.** Anything that runs a shell, a script, CI or an agent, can
+  share: `js report.html` prints a link.
+- **Agent-friendly from the start.** Every link also answers as JSON, `js read` pulls content back
+  as text, Markdown shares can be edited and commented on and then pulled back into the file, and
+  a Claude Code skill (`skills/just-share`) teaches the agent all of it.
+- **My server, my files.** One Go binary and SQLite on a box at home, behind a Cloudflare tunnel.
+  No subscription, no account wall for the people I send links to.
 
 ## Pieces
 - `jsd`: the server (Go, SQLite, files on disk, resumable tus uploads).
@@ -77,10 +104,13 @@ macOS asks for Accessibility the first time you use ⌃⌘C or ⌃⌘V, and for 
 time you use ⌃⌘S (relaunch the app after allowing that one). Shortcuts can be changed in Settings.
 
 The logic lives in `macos/JustShareCore` (`make app-test`); the app in `macos/JustShare` (xcodegen).
-Region recording (⌃⌘R), launch at login and a notarized download are not built yet.
+Launch at login is a toggle in Settings. Region recording (⌃⌘R) and a notarized download are not built yet.
 
 ## Agents
 `skills/just-share/SKILL.md` teaches Claude Code to share, read and review with `js`; `make skill-install` copies it to `~/.claude/skills`.
+With it, an agent can publish what it made (`js report.html`), read a link someone sent
+(`js read <url> --text`), and take a collaborator's edits to a Markdown share back into the file
+(`js pull`).
 
 Every share URL also resolves to JSON: `curl -H 'Accept: application/json' <url>` or `<url>.json`.
 The manifest lists each file's `raw_url`.
